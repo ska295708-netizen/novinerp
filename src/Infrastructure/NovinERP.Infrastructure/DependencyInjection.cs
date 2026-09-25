@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -74,6 +75,9 @@ public static class DependencyInjection
             .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>()
             .AddDefaultTokenProviders();
 
+        // کلیدهای رمزنگاری کوکی‌ها و توکن‌ها روی دیسک نگهداری می‌شوند تا پس از راه‌اندازی مجدد نیز معتبر باشند
+        services.AddDataProtection().SetApplicationName("NovinERP")
+            .PersistKeysToFileSystem(new DirectoryInfo(config["DataProtection:KeysPath"] ?? Path.Combine("data", "keys")));
         services.AddMemoryCache();
         services.AddHttpContextAccessor();
         services.AddScoped<UserContext>();
