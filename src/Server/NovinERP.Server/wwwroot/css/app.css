@@ -139,3 +139,7 @@ h1:focus, h1:focus-visible { outline: none; }
 
 /* دکمه بستن دیالوگ در چیدمان راست‌به‌چپ سمت چپ عنوان قرار گیرد */
 .mud-dialog .mud-dialog-title .mud-button-close { right: auto !important; left: 8px; }
+
+/* راهنمای کاربری */
+.help-steps { margin: 8px 0 0; padding-inline-start: 22px; line-height: 1.9; }
+.help-steps li { margin-bottom: 4px; }

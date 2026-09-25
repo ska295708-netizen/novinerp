@@ -68,6 +68,7 @@
 - JWT با توکن تمدید چرخشی، قفل حساب، محدودیت نرخ درخواست، ثبت ممیزی همه تغییرات، حذف نرم
 - **ورود دومرحله‌ای** با برنامه‌های Google/Microsoft Authenticator (TOTP) و ۱۰ کد بازیابی، در وب، دسکتاپ و اندروید؛
   بازنشانی توسط مدیر در صورت گم شدن گوشی
+- **راهنمای کاربری فارسی** درون برنامه (`/help`) برای هر نقش، با جستجو
 - **پشتیبان‌گیری و بازیابی از داخل پنل** (SQLite، SQL Server و PostgreSQL) با پشتیبان ایمنی خودکار و برگشت در صورت خطا
 
 ---
@@ -242,12 +243,14 @@ API: `GET/POST /api/v1/admin/backups`، دانلود `GET /api/v1/admin/backups/
 | `Backup:MaxUploadMb` | `Backup__MaxUploadMb` | حداکثر حجم فایل پشتیبان قابل بارگذاری (پیش‌فرض ۴۰۹۶) |
 | `Finance:AutoPostInventory` | `Finance__AutoPostInventory` | صدور خودکار سند حسابداری تراکنش‌های انبار (پیش‌فرض true) |
 | `Notifications:*` | `Notifications__SmtpHost` و ... | ایمیل (SMTP) و پیامک |
+| `ReverseProxy:KnownProxies` / `KnownNetworks` | `ReverseProxy__KnownProxies__0` و ... | IP یا شبکه (CIDR) پراکسی معکوس، وقتی روی همان سرور نیست؛ برای تشخیص IP واقعی کاربران در محدودیت نرخ و ممیزی |
 
 ### نکات امنیتی استقرار
 1. `Jwt:SigningKey` را مقداردهی کنید؛ سرور در محیط عملیاتی با کلید پیش‌فرض اجرا نمی‌شود.
 2. رمز `admin` را پس از اولین ورود تغییر دهید و برای استقرار واقعی `SeedDemoData=false` قرار دهید.
 3. برای مدیران و کاربران دارای مجوز کنترل از راه دور، **ورود دومرحله‌ای** را از صفحه «پروفایل» فعال کنید.
-4. سرور را پشت یک Reverse Proxy با HTTPS (مثل Nginx یا IIS) قرار دهید.
+4. سرور را پشت یک Reverse Proxy با HTTPS (مثل Nginx یا IIS) قرار دهید. پراکسی باید هدرهای `X-Forwarded-For` و
+   `X-Forwarded-Proto` را بفرستد؛ اگر پراکسی روی ماشین دیگری است، IP آن را در `ReverseProxy:KnownProxies` بنویسید.
 5. در کارگزار MQTT احراز هویت را فعال کنید (`deploy/mosquitto/mosquitto.conf`).
 6. چاپگرهای برچسب مجاز را فقط مدیر از صفحه «چاپ برچسب» تعریف می‌کند؛ ارسال به آدرس‌های دیگر ممکن نیست.
 
@@ -264,6 +267,16 @@ dotnet test
 NOVIN_TEST_POSTGRES="Host=localhost;Database=novinerp_test;Username=postgres;Password=..." dotnet test
 NOVIN_TEST_SQLSERVER="Server=...;Database=novinerp_test;..." NOVIN_TEST_SQLSERVER_FOLDER=/shared/backup dotnet test
 ```
+
+### آزمون بار
+ابزار `tools/NovinERP.LoadTest` ورود همزمان کاربران (شروع شیفت)، دستگاه‌های شبیه‌سازی‌شده، کاربران همزمان API، گیت‌وی‌های
+ارسال داده و کلاینت‌های زنده SignalR را شبیه‌سازی می‌کند و زمان پاسخ (p50/p95/p99) و خطاها را گزارش می‌دهد (فقط روی محیط آزمایشی):
+```bash
+dotnet run -c Release --project tools/NovinERP.LoadTest -- --url http://localhost:5080 \
+  --devices 100 --users 50 --gateways 20 --signalr 30 --logins 40 --duration 120 --cleanup
+```
+نمونه نتیجه روی سرور ۴ هسته‌ای با PostgreSQL: ۱۰۰ ماشین (۸۰۰ تگ) + ۲۰ گیت‌وی، ۵۰ کاربر همزمان و ۳۰ داشبورد زنده، حدود ۹۰ درخواست
+در ثانیه بدون خطا با p95 کمتر از ۸۰ میلی‌ثانیه؛ در آزمون ۱۰ دقیقه‌ای حافظه ثابت (حدود ۴۵۰ مگابایت) ماند.
 
 ### یکپارچه‌سازی پیوسته (GitHub Actions)
 با هر push و Pull Request (`.github/workflows/ci.yml`):
