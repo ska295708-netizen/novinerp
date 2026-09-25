@@ -4,6 +4,8 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # ظرفیت اتصال بیش از سقف Connection Pool سرور (۱۰۰) تا pg_dump پشتیبان‌گیری و ابزارهای مدیریتی هم جا داشته باشند
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_DB: novinerp
       POSTGRES_USER: novinerp

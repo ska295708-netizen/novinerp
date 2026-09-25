@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -247,10 +248,17 @@ public sealed class ApiKeyService(AppDbContext db)
             !key.AllowedIps.Split(',', StringSplitOptions.TrimEntries).Contains(ip)) return null;
         if (key.LastUsedAt is null || key.LastUsedAt < DateTime.UtcNow.AddMinutes(-1))
         {
-            key.LastUsedAt = DateTime.UtcNow;
-            db.AuditEnabled = false;
-            await db.SaveChangesAsync(ct);
-            db.AuditEnabled = true;
+            // به‌روزرسانی مستقیم بدون کنترل هم‌زمانی: درخواست‌های موازی یک گیت‌وی با یک کلید نباید با خطای 409 رد شوند
+            var now = DateTime.UtcNow;
+            try
+            {
+                await db.ApiKeys.Where(k => k.Id == key.Id).ExecuteUpdateAsync(u => u.SetProperty(k => k.LastUsedAt, now), ct);
+                key.LastUsedAt = now;
+            }
+            catch (DbException)
+            {
+                // ثبت زمان آخرین استفاده اطلاعاتی است و نباید احراز هویت را از کار بیندازد
+            }
         }
         return key;
     }

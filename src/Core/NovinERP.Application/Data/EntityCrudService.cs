@@ -342,12 +342,25 @@ public sealed class EntityCrudService(IAppDbContext db, EntityRegistry registry,
     {
         var f = sortBy is null ? null : d.Field(sortBy);
         f ??= d.Field("Code") ?? d.Field("Number") ?? d.Field("Name") ?? d.Field("CreatedAt") ?? d.Field("Timestamp");
-        if (f is null) return query;
-        if (sortBy is null && f.Name is "CreatedAt" or "Timestamp" or "Number") desc = true;
+        var ordered = false;
+        if (f is not null)
+        {
+            if (sortBy is null && f.Name is "CreatedAt" or "Timestamp" or "Number") desc = true;
+            query = Order(query, f.Property, desc ? "OrderByDescending" : "OrderBy");
+            ordered = true;
+        }
+        // کلید یکتا به عنوان معیار دوم تا صفحه‌بندی پایدار باشد (بدون تکرار یا جا افتادن ردیف‌های با مقدار برابر)
+        var id = typeof(T).GetProperty("Id");
+        if (id is not null && f?.Property.Name != "Id") query = Order(query, id, ordered ? (desc ? "ThenByDescending" : "ThenBy") : "OrderBy");
+        return query;
+    }
+
+    private static IQueryable<T> Order<T>(IQueryable<T> query, System.Reflection.PropertyInfo property, string methodName)
+    {
         var x = Expression.Parameter(typeof(T), "x");
-        var lambda = Expression.Lambda(Expression.Property(x, f.Property), x);
-        var method = typeof(Queryable).GetMethods().First(m => m.Name == (desc ? "OrderByDescending" : "OrderBy") && m.GetParameters().Length == 2)
-            .MakeGenericMethod(typeof(T), f.Property.PropertyType);
+        var lambda = Expression.Lambda(Expression.Property(x, property), x);
+        var method = typeof(Queryable).GetMethods().First(m => m.Name == methodName && m.GetParameters().Length == 2)
+            .MakeGenericMethod(typeof(T), property.PropertyType);
         return (IQueryable<T>)method.Invoke(null, [query, lambda])!;
     }
 

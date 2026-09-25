@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -121,12 +122,29 @@ builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CircuitHandler, UserCircuitHandler>();
 
+// محدودیت نرخ به تفکیک هر کلاینت (نه سراسری): ورود بر اساس IP، فرمان و ingest بر اساس کاربر/کلید API.
+// با محدودیت سراسری، در شروع شیفت ورود همزمان چند ترمینال یا چند گیت‌وی با خطای 429 رد می‌شد.
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.AddFixedWindowLimiter("login", l => { l.PermitLimit = 10; l.Window = TimeSpan.FromMinutes(1); });
-    o.AddFixedWindowLimiter("commands", l => { l.PermitLimit = 30; l.Window = TimeSpan.FromMinutes(1); });
-    o.AddFixedWindowLimiter("ingest", l => { l.PermitLimit = 6000; l.Window = TimeSpan.FromMinutes(1); });
+    static string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    static string Client(HttpContext c) => c.User.Identity?.IsAuthenticated == true ? "user:" + c.User.Identity.Name : "ip:" + Ip(c);
+    static RateLimitPartition<string> Window(string key, int permits) =>
+        RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) });
+    o.AddPolicy("login", c => Window(Ip(c), 30));
+    o.AddPolicy("commands", c => Window(Client(c), 30));
+    o.AddPolicy("ingest", c => Window(Client(c), 6000));
+});
+
+// پشت Reverse Proxy (Nginx/IIS): IP واقعی کلاینت برای محدودیت نرخ و ممیزی. پراکسی‌های محلی (loopback) به‌طور پیش‌فرض
+// معتبرند؛ پراکسی‌های دیگر در ReverseProxy:KnownProxies (IP) یا ReverseProxy:KnownNetworks (CIDR) تعریف شوند.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var ip in builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+        o.KnownProxies.Add(System.Net.IPAddress.Parse(ip));
+    foreach (var net in builder.Configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
+        o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(net));
 });
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
@@ -177,6 +195,7 @@ var app = builder.Build();
 await app.Services.InitializeDatabaseAsync();
 
 // ------------------------------------------------------------------ Pipeline
+app.UseForwardedHeaders();
 // قبل از مدیریت خطا تا کد وضعیت نهایی (مثلاً 400 برای خطای اعتبارسنجی) ثبت شود، نه 500
 app.UseSerilogRequestLogging(o => o.GetLevel = (ctx, _, ex) =>
     ctx.Response.StatusCode == 503 ? Serilog.Events.LogEventLevel.Warning :
@@ -214,9 +233,9 @@ app.UseRequestLocalization(new RequestLocalizationOptions
 });
 app.UseResponseCompression();
 app.UseCors();
-app.UseRateLimiter();
 app.UseMiddleware<NovinERP.Server.Security.MaintenanceMiddleware>();
 app.UseAuthentication();
+app.UseRateLimiter(); // پس از احراز هویت تا محدودیت‌ها به تفکیک کاربر اعمال شوند
 app.UseMiddleware<UserContextMiddleware>();
 app.UseAuthorization();
 app.UseMiddleware<NovinERP.Server.Security.IdempotencyMiddleware>();

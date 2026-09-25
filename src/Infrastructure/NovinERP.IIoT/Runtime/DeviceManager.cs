@@ -70,6 +70,8 @@ public sealed class DeviceManager(IServiceScopeFactory scopes, IHttpClientFactor
     }
 
     private readonly ConcurrentDictionary<Guid, Worker> _workers = new();
+    // ثبت وضعیت همه دستگاه‌ها با چند اتصال محدود: بدون آن، شروع همزمان صدها دستگاه کل Connection Pool پایگاه داده را پر می‌کرد
+    private readonly SemaphoreSlim _statusWrites = new(4, 4);
     private readonly ConcurrentDictionary<(string Device, string Tag), Guid> _tagIndex = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -202,10 +204,13 @@ public sealed class DeviceManager(IServiceScopeFactory scopes, IHttpClientFactor
 
     private async Task SetStatusAsync(Guid deviceId, DeviceStatus status, string? error, CancellationToken ct)
     {
+        var entered = false;
         try
         {
             using var work = gate.TryBeginWork();
             if (work is null) return;
+            await _statusWrites.WaitAsync(ct);
+            entered = true;
             using var scope = scopes.CreateScope();
             scope.ServiceProvider.GetService<ISystemIdentityScope>()?.SetSystem("iiot");
             var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
@@ -227,6 +232,10 @@ public sealed class DeviceManager(IServiceScopeFactory scopes, IHttpClientFactor
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogDebug(ex, "Could not update device status");
+        }
+        finally
+        {
+            if (entered) _statusWrites.Release();
         }
     }
 
