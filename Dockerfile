@@ -20,8 +20,8 @@ RUN dotnet publish src/Server/NovinERP.Server/NovinERP.Server.csproj -c Release 
 
 # ---------- مرحله اجرا ----------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
-# fontconfig و فونت پشتیبان برای رندر PDF (QuestPDF/Skia)
-RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+# fontconfig و فونت پشتیبان برای رندر PDF (QuestPDF/Skia)؛ postgresql-client برای پشتیبان‌گیری/بازیابی PostgreSQL از داخل پنل
+RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 fonts-dejavu-core postgresql-client && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
 RUN mkdir -p /app/data && chown -R $APP_UID /app/data

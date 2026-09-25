@@ -113,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<ApiKeyService>();
         services.AddScoped<DataSeeder>();
         services.AddScoped<BackupService>();
+        services.AddSingleton<MaintenanceGate>();
 
         services.AddSingleton<ITabularExporter, TabularExporter>();
         services.AddSingleton<ITabularImporter, TabularImporter>();

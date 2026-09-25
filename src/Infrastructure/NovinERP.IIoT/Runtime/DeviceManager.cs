@@ -56,7 +56,7 @@ public interface ITelemetryIngestion
 /// نمونه‌برداری دوره‌ای، دریافت رویدادهای Push، و بارگذاری مجدد پیکربندی در صورت تغییر.
 /// </summary>
 public sealed class DeviceManager(IServiceScopeFactory scopes, IHttpClientFactory http, TelemetryChannel channel,
-    IOptions<IIoTOptions> options, ILogger<DeviceManager> logger) : BackgroundService, IDeviceGateway, ITelemetryIngestion
+    MaintenanceGate gate, IOptions<IIoTOptions> options, ILogger<DeviceManager> logger) : BackgroundService, IDeviceGateway, ITelemetryIngestion
 {
     private sealed class Worker
     {
@@ -76,11 +76,29 @@ public sealed class DeviceManager(IServiceScopeFactory scopes, IHttpClientFactor
     {
         if (!options.Value.EnableCollection) return;
         await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+        var generation = gate.Generation;
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await SyncAsync(stoppingToken); }
+            try
+            {
+                using var work = gate.TryBeginWork();
+                if (work is not null)
+                {
+                    if (generation != gate.Generation)
+                    {
+                        // پس از بازیابی پشتیبان همه اتصال‌ها با پیکربندی جدید از نو ساخته می‌شوند
+                        generation = gate.Generation;
+                        foreach (var id in _workers.Keys.ToList()) await StopWorkerAsync(id);
+                    }
+                    await SyncAsync(stoppingToken);
+                }
+            }
             catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogError(ex, "Device sync failed"); }
-            await Task.Delay(TimeSpan.FromSeconds(options.Value.ConfigRefreshSeconds), stoppingToken);
+            for (var s = 0; s < options.Value.ConfigRefreshSeconds; s++)
+            {
+                if (generation != gate.Generation && !gate.IsActive) break;
+                await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+            }
         }
     }
 
@@ -186,6 +204,8 @@ public sealed class DeviceManager(IServiceScopeFactory scopes, IHttpClientFactor
     {
         try
         {
+            using var work = gate.TryBeginWork();
+            if (work is null) return;
             using var scope = scopes.CreateScope();
             scope.ServiceProvider.GetService<ISystemIdentityScope>()?.SetSystem("iiot");
             var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();

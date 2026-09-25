@@ -177,6 +177,11 @@ var app = builder.Build();
 await app.Services.InitializeDatabaseAsync();
 
 // ------------------------------------------------------------------ Pipeline
+// قبل از مدیریت خطا تا کد وضعیت نهایی (مثلاً 400 برای خطای اعتبارسنجی) ثبت شود، نه 500
+app.UseSerilogRequestLogging(o => o.GetLevel = (ctx, _, ex) =>
+    ctx.Response.StatusCode == 503 ? Serilog.Events.LogEventLevel.Warning :
+    ex is not null || ctx.Response.StatusCode >= 500 ? Serilog.Events.LogEventLevel.Error :
+    ctx.Request.Path.StartsWithSegments("/_blazor") || ctx.Request.Path.StartsWithSegments("/hubs") ? Serilog.Events.LogEventLevel.Verbose : Serilog.Events.LogEventLevel.Information);
 app.UseExceptionHandler(new ExceptionHandlerOptions
 {
     // خطاهای قابل‌انتظار (اعتبارسنجی، مجوز، یافت‌نشدن) در لاگ به عنوان خطای سرور ثبت نمی‌شوند
@@ -208,11 +213,9 @@ app.UseRequestLocalization(new RequestLocalizationOptions
     RequestCultureProviders = []
 });
 app.UseResponseCompression();
-app.UseSerilogRequestLogging(o => o.GetLevel = (ctx, _, ex) =>
-    ex is not null || ctx.Response.StatusCode >= 500 ? Serilog.Events.LogEventLevel.Error :
-    ctx.Request.Path.StartsWithSegments("/_blazor") || ctx.Request.Path.StartsWithSegments("/hubs") ? Serilog.Events.LogEventLevel.Verbose : Serilog.Events.LogEventLevel.Information);
 app.UseCors();
 app.UseRateLimiter();
+app.UseMiddleware<NovinERP.Server.Security.MaintenanceMiddleware>();
 app.UseAuthentication();
 app.UseMiddleware<UserContextMiddleware>();
 app.UseAuthorization();

@@ -138,6 +138,7 @@ public static class Permissions
         public const string Settings = "Admin.Settings";
         public const string Audit = "Admin.Audit";
         public const string Backup = "Admin.Backup";
+        public const string Restore = "Admin.Restore";
     }
 
     private static readonly Dictionary<string, string> Titles = new()
@@ -157,7 +158,7 @@ public static class Permissions
         ["Plan"] = "برنامه PM", ["Configure"] = "پیکربندی", ["AckAlarms"] = "تأیید آلارم",
         ["EmergencyStop"] = "توقف اضطراری", ["Export"] = "خروجی", ["Manage"] = "مدیریت",
         ["Import"] = "ورود داده", ["Users"] = "کاربران", ["Roles"] = "نقش‌ها", ["Settings"] = "تنظیمات",
-        ["Audit"] = "ممیزی", ["Backup"] = "پشتیبان‌گیری", ["Executive"] = "داشبورد مدیریتی"
+        ["Audit"] = "ممیزی", ["Backup"] = "پشتیبان‌گیری", ["Restore"] = "بازیابی پشتیبان", ["Executive"] = "داشبورد مدیریتی"
     };
 
     /// <summary>همهٔ مجوزها به همراه عنوان فارسی، گروه‌بندی‌شده بر اساس ماژول.</summary>

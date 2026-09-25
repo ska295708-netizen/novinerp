@@ -104,13 +104,17 @@
                 <MudNavLink Href="/api-docs" Target="_blank" Icon="@Icons.Material.Filled.Api">مستندات API</MudNavLink>
             </MudNavGroup>
         }
-        @if (Can(Permissions.Administration.Users) || Can(Permissions.Administration.Audit) || Can(Permissions.Administration.Settings))
+        @if (Can(Permissions.Administration.Users) || Can(Permissions.Administration.Audit) || Can(Permissions.Administration.Settings) || Can(Permissions.Administration.Backup))
         {
             <MudNavGroup Title="مدیریت سیستم" Icon="@Icons.Material.Filled.AdminPanelSettings">
                 <MudNavLink Href="/admin/users" Icon="@Icons.Material.Filled.People">کاربران</MudNavLink>
                 <MudNavLink Href="/admin/roles" Icon="@Icons.Material.Filled.Security">نقش‌ها و مجوزها</MudNavLink>
                 <MudNavLink Href="/data/audit-logs" Icon="@Icons.Material.Filled.Policy">گزارش ممیزی</MudNavLink>
-                <MudNavLink Href="/admin/settings" Icon="@Icons.Material.Filled.Settings">تنظیمات و پشتیبان</MudNavLink>
+                <MudNavLink Href="/admin/settings" Icon="@Icons.Material.Filled.Settings">تنظیمات سیستم</MudNavLink>
+                @if (Can(Permissions.Administration.Backup))
+                {
+                    <MudNavLink Href="/admin/backups" Icon="@Icons.Material.Filled.SettingsBackupRestore">پشتیبان‌گیری و بازیابی</MudNavLink>
+                }
             </MudNavGroup>
         }
     </MudNavMenu>

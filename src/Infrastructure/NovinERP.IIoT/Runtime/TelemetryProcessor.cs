@@ -24,7 +24,7 @@ namespace NovinERP.IIoT.Runtime;
 /// استنتاج وضعیت ماشین، ثبت خودکار توقفات، شمارش تولید از سنسور و ثبت خودکار گزارش تولید در دستور کار جاری.
 /// </summary>
 public sealed class TelemetryProcessor(TelemetryChannel channel, LiveTagCache cache, IServiceScopeFactory scopes, ILiveNotifier live,
-    IOptions<IIoTOptions> options, ILogger<TelemetryProcessor> logger) : BackgroundService
+    MaintenanceGate gate, IOptions<IIoTOptions> options, ILogger<TelemetryProcessor> logger) : BackgroundService
 {
     private sealed class TagMeta
     {
@@ -80,7 +80,8 @@ public sealed class TelemetryProcessor(TelemetryChannel channel, LiveTagCache ca
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-        await RefreshMetaAsync(stoppingToken);
+        var generation = gate.Generation;
+        using (await gate.BeginWorkAsync(stoppingToken)) await RefreshMetaAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -93,6 +94,18 @@ public sealed class TelemetryProcessor(TelemetryChannel channel, LiveTagCache ca
                         while (channel.Reader.TryRead(out var r)) Process(r);
                 }
                 catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
+
+                // در حالت نگهداری (بازیابی پشتیبان) چیزی در پایگاه داده نوشته نمی‌شود
+                using var work = gate.TryBeginWork();
+                if (work is null) continue;
+                if (generation != gate.Generation)
+                {
+                    // داده‌ها از پشتیبان جایگزین شده‌اند: وضعیت حافظه‌ای کنار گذاشته و از نو خوانده می‌شود
+                    generation = gate.Generation;
+                    ResetState();
+                    await RefreshMetaAsync(stoppingToken);
+                    continue;
+                }
                 await FlushAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -101,6 +114,18 @@ public sealed class TelemetryProcessor(TelemetryChannel channel, LiveTagCache ca
                 await Task.Delay(1000, stoppingToken);
             }
         }
+    }
+
+    private void ResetState()
+    {
+        _tags.Clear();
+        _machines.Clear();
+        _broadcast.Clear();
+        _samples.Clear();
+        _hourly.Clear();
+        _actions.Clear();
+        _lastReport = _lastAggFlush = DateTime.UtcNow;
+        _lastTagDb = _lastSamples = _lastStale = DateTime.MinValue;
     }
 
     private async Task RefreshMetaAsync(CancellationToken ct)

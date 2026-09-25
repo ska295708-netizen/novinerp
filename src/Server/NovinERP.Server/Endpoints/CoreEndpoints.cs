@@ -121,8 +121,34 @@ public static class CoreEndpoints
         admin.MapPost("/roles", ([FromBody] SaveRoleRequest r, UserAdminService s, CancellationToken ct) => s.SaveRoleAsync(r, ct)).RequireAuthorization(Permissions.Administration.Roles);
         admin.MapDelete("/roles/{id:guid}", async (Guid id, UserAdminService s, CancellationToken ct) => { await s.DeleteRoleAsync(id, ct); return Results.Ok(); })
             .RequireAuthorization(Permissions.Administration.Roles);
-        admin.MapPost("/backup", async (BackupService s, CancellationToken ct) => Results.Ok(OperationResult.Ok("پشتیبان تهیه شد: " + await s.BackupAsync(ct))))
+        admin.MapPost("/backup", async (BackupService s, CancellationToken ct) => Results.Ok(OperationResult.Ok("پشتیبان تهیه شد: " + Path.GetFileName(await s.BackupAsync(ct)))))
             .RequireAuthorization(Permissions.Administration.Backup);
+        var backups = admin.MapGroup("/backups");
+        backups.MapGet("/", (BackupService s) => s.List()).RequireAuthorization(Permissions.Administration.Backup).WithSummary("فهرست فایل‌های پشتیبان");
+        backups.MapPost("/", async (BackupService s, CancellationToken ct) =>
+        {
+            var name = Path.GetFileName(await s.BackupAsync(ct));
+            return s.List().First(b => b.Name == name);
+        }).RequireAuthorization(Permissions.Administration.Backup).WithSummary("تهیه پشتیبان جدید");
+        backups.MapGet("/{name}", (string name, BackupService s) =>
+            Results.File(s.ResolvePath(name), "application/octet-stream", name, enableRangeProcessing: true))
+            .RequireAuthorization(Permissions.Administration.Backup).WithSummary("دانلود فایل پشتیبان");
+        backups.MapDelete("/{name}", async (string name, BackupService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(name, ct);
+            return OperationResult.Ok("فایل پشتیبان حذف شد.");
+        }).RequireAuthorization(Permissions.Administration.Backup);
+        backups.MapPost("/upload", async (string fileName, HttpContext http, BackupService s, CancellationToken ct) =>
+        {
+            if (http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                limit.MaxRequestBodySize = s.MaxUploadBytes;
+            return await s.UploadAsync(http.Request.Body, fileName, ct);
+        }).RequireAuthorization(Permissions.Administration.Restore)
+            .WithSummary("بارگذاری فایل پشتیبان (بدنه خام درخواست، application/octet-stream) و اعتبارسنجی آن");
+        backups.MapPost("/{name}/restore", (string name, [FromBody] RestoreBackupRequest r, BackupService s) =>
+            s.RestoreAsync(name, r.Password, CancellationToken.None))
+            .RequireAuthorization(Permissions.Administration.Restore)
+            .WithSummary("بازیابی کامل پایگاه داده از فایل پشتیبان (پیش از آن پشتیبان ایمنی گرفته می‌شود)");
         admin.MapPost("/api-keys", async ([FromBody] CreateApiKeyRequest r, ApiKeyService s, CancellationToken ct) =>
         {
             var (key, entity) = await s.CreateAsync(r.Name, string.Join(',', r.Permissions), r.ExpiresAt, ct);

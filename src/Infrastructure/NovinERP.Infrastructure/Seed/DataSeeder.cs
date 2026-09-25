@@ -91,7 +91,8 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
     {
         await SeedSecurityAsync(adminPassword, demoData);
         await financeSetup.EnsureAsync(ct); // کدینگ حساب‌ها برای پایگاه‌داده‌های جدید و ارتقایافته
-        if (await db.Sites.AnyAsync(ct)) return;
+        // داده پایه فقط یک‌بار (بدون داده نمایشی هیچ کارخانه‌ای ساخته نمی‌شود، پس Sites به‌تنهایی نشانه کافی نیست)
+        if (await db.Sites.AnyAsync(ct) || await db.NumberSequences.AnyAsync(ct)) return;
         await SeedBaseAsync(ct);
         if (demoData)
         {

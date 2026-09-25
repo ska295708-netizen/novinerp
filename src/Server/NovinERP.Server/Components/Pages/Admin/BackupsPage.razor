@@ -1,0 +1,180 @@
+@page "/admin/backups"
+@attribute [Authorize(Policy = Permissions.Administration.Backup)]
+@inject NovinERP.Infrastructure.Jobs.BackupService Backups
+@inject Microsoft.Extensions.Options.IOptions<NovinERP.Infrastructure.Jobs.BackupOptions> Options
+@inject Microsoft.Extensions.Options.IOptions<NovinERP.Infrastructure.DatabaseOptions> DbOptions
+@inject NovinERP.Application.Abstractions.ICurrentUser Current
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>پشتیبان‌گیری و بازیابی | نوین ERP</PageTitle>
+<PageHeader Title="پشتیبان‌گیری و بازیابی" Icon="@Icons.Material.Filled.SettingsBackupRestore"
+            Subtitle="تهیه، دانلود و بارگذاری نسخه پشتیبان و بازیابی کامل پایگاه داده از داخل پنل">
+    <Actions>
+        @if (_canRestore)
+        {
+            <MudFileUpload T="IBrowserFile" FilesChanged="UploadAsync" Accept="@Backups.Extension" Disabled="_busy">
+                <ActivatorContent><MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Upload" Disabled="_busy">بارگذاری فایل پشتیبان</MudButton></ActivatorContent>
+            </MudFileUpload>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Backup" OnClick="CreateAsync" Disabled="_busy">تهیه پشتیبان اکنون</MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_result is not null)
+{
+    <MudAlert Severity="MudSeverity.Success" Class="mb-3" ContentAlignment="HorizontalAlignment.Start">
+        @_result.Message
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Class="mr-3" OnClick="@(() => Nav.NavigateTo("/", forceLoad: true))">بارگذاری دوباره سامانه</MudButton>
+    </MudAlert>
+}
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="4">
+        <MudPaper Class="card pa-4">
+            <div class="card-title mb-2">پیکربندی</div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <tbody>
+                    <tr><td>پایگاه داده</td><td>@DbOptions.Value.Provider</td></tr>
+                    <tr><td>روش</td><td>@Method</td></tr>
+                    <tr><td>پشتیبان خودکار</td><td>@(Options.Value.Enabled ? $"هر {Options.Value.IntervalHours} ساعت" : "غیرفعال")</td></tr>
+                    <tr><td>نگهداری</td><td>@Options.Value.KeepLast نسخه آخر</td></tr>
+                    <tr><td>پوشه</td><td class="ltr" style="word-break:break-all">@Backups.Folder</td></tr>
+                    <tr><td>حداکثر بارگذاری</td><td>@Options.Value.MaxUploadMb.ToString("#,0") MB</td></tr>
+                </tbody>
+            </MudSimpleTable>
+            <MudText Typo="Typo.body2" Class="mt-3 mud-text-secondary">
+                نسخه‌های «ایمنی» پیش از هر بازیابی به صورت خودکار ساخته می‌شوند و حذف خودکار نمی‌شوند. پشتیبان نسخه‌های قدیمی‌تر نرم‌افزار
+                پس از بازیابی به صورت خودکار به ساختار فعلی ارتقا می‌یابد؛ پشتیبان نسخه جدیدتر پذیرفته نمی‌شود.
+                برای امنیت بیشتر، فایل‌ها را روی رسانه‌ای جدا از سرور نیز نگه دارید.
+            </MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="8">
+        <MudPaper Class="card">
+            <MudTable Items="_files" Dense="true" Hover="true" Elevation="0" Loading="_busy" LoadingProgressColor="Color.Primary">
+                <HeaderContent>
+                    <MudTh>فایل</MudTh><MudTh>تاریخ</MudTh><MudTh>نوع</MudTh><MudTh>حجم</MudTh><MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd class="ltr" Style="font-family:monospace">@context.Name</MudTd>
+                    <MudTd>@Fmt.DateTime(context.CreatedAt)</MudTd>
+                    <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@KindColor(context.Kind)">@context.KindTitle</MudChip></MudTd>
+                    <MudTd class="num">@FileSize(context.SizeBytes)</MudTd>
+                    <MudTd Style="white-space:nowrap">
+                        <MudTooltip Text="دانلود"><MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small" Href="@($"/api/v1/admin/backups/{context.Name}")" Target="_blank" /></MudTooltip>
+                        @if (_canRestore)
+                        {
+                            <MudTooltip Text="بازیابی"><MudIconButton Icon="@Icons.Material.Filled.SettingsBackupRestore" Size="Size.Small" Color="Color.Warning" Disabled="_busy" OnClick="() => RestoreAsync(context)" /></MudTooltip>
+                        }
+                        <MudTooltip Text="حذف"><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="_busy" OnClick="() => DeleteAsync(context)" /></MudTooltip>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText Class="pa-4">هنوز پشتیبانی تهیه نشده است.</MudText></NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudOverlay Visible="_restoring" DarkBackground="true" ZIndex="2000">
+    <MudPaper Class="pa-6 d-flex flex-column align-center gap-3" Style="min-width:320px">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+        <MudText>در حال بازیابی پایگاه داده؛ لطفاً صفحه را نبندید...</MudText>
+    </MudPaper>
+</MudOverlay>
+
+@code {
+    private IReadOnlyList<BackupFileDto> _files = [];
+    private bool _busy, _restoring, _canRestore;
+    private RestoreResultDto? _result;
+
+    private string Method => Backups.Extension switch
+    {
+        ".db" => "کپی آنلاین SQLite",
+        ".bak" => "BACKUP/RESTORE DATABASE",
+        _ => "pg_dump / pg_restore"
+    };
+
+    protected override void OnInitialized()
+    {
+        _canRestore = Current.HasPermission(Permissions.Administration.Restore);
+        Load();
+    }
+
+    private void Load()
+    {
+        try { _files = Backups.List(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private static Color KindColor(string kind) => kind switch { "prerestore" => Color.Warning, "upload" => Color.Info, _ => Color.Default };
+
+    private static string FileSize(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.##} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.#} MB",
+        _ => $"{Math.Max(1, bytes / 1024):#,0} KB"
+    };
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try { await action(); }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.NotFoundException
+                                       or NovinERP.Application.Abstractions.ForbiddenException or IOException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+        finally
+        {
+            _busy = false;
+            Load();
+        }
+    }
+
+    private Task CreateAsync() => RunAsync(async () =>
+    {
+        var path = await Backups.BackupAsync();
+        Snackbar.Add("پشتیبان تهیه شد: " + Path.GetFileName(path), MudSeverity.Success);
+    });
+
+    private Task UploadAsync(IBrowserFile? file) => file is null ? Task.CompletedTask : RunAsync(async () =>
+    {
+        if (file.Size > Backups.MaxUploadBytes) throw new NovinERP.Application.Abstractions.BusinessException("حجم فایل بیش از حد مجاز است.");
+        Snackbar.Add("در حال بارگذاری و بررسی فایل...", MudSeverity.Info);
+        await using var stream = file.OpenReadStream(Backups.MaxUploadBytes);
+        var saved = await Backups.UploadAsync(stream, file.Name);
+        Snackbar.Add($"فایل بررسی و ذخیره شد: {saved.Name}. اکنون می‌توانید آن را بازیابی کنید.", MudSeverity.Success);
+    });
+
+    private async Task DeleteAsync(BackupFileDto f)
+    {
+        var ok = await Dialogs.ShowMessageBox("حذف فایل پشتیبان", $"فایل «{f.Name}» برای همیشه حذف شود؟", yesText: "حذف", cancelText: "انصراف");
+        if (ok != true) return;
+        await RunAsync(async () =>
+        {
+            await Backups.DeleteAsync(f.Name);
+            Snackbar.Add("فایل حذف شد.", MudSeverity.Info);
+        });
+    }
+
+    private async Task RestoreAsync(BackupFileDto f)
+    {
+        var dlg = await Dialogs.ShowAsync<NovinERP.Server.Components.Dialogs.RestoreDialog>("بازیابی پایگاه داده",
+            new DialogParameters<NovinERP.Server.Components.Dialogs.RestoreDialog> { { x => x.File, f } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dlg.Result is not { Canceled: false, Data: string password }) return;
+        _restoring = true;
+        _result = null;
+        StateHasChanged();
+        try
+        {
+            await RunAsync(async () => _result = await Backups.RestoreAsync(f.Name, password));
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+}

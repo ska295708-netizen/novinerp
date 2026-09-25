@@ -26,6 +26,7 @@
                 </tbody>
             </MudSimpleTable>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Backup" Class="mt-3" FullWidth="true" OnClick="BackupAsync" Disabled="_busy">تهیه نسخه پشتیبان اکنون</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.SettingsBackupRestore" Class="mt-2" FullWidth="true" Href="/admin/backups">مدیریت پشتیبان‌ها و بازیابی</MudButton>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" md="8">
@@ -67,7 +68,7 @@
     private async Task BackupAsync()
     {
         _busy = true;
-        try { Snackbar.Add("پشتیبان تهیه شد: " + await Backup.BackupAsync(), MudSeverity.Success); }
+        try { Snackbar.Add("پشتیبان تهیه شد: " + Path.GetFileName(await Backup.BackupAsync()), MudSeverity.Success); }
         catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
         finally { _busy = false; }
     }

@@ -67,6 +67,7 @@ public sealed class WebhookDispatcher(IntegrationEventQueue queue, IServiceScope
     private async Task DispatchAsync(IntegrationEvent evt, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
+        using var work = await scope.ServiceProvider.GetRequiredService<MaintenanceGate>().BeginWorkAsync(ct);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.AuditEnabled = false;
         var subs = (await db.WebhookSubscriptions.Where(w => w.IsActive).ToListAsync(ct)).Where(w => w.Handles(evt.Name)).ToList();

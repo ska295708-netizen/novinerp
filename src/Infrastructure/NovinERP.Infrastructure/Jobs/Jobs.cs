@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Configuration;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -30,6 +29,8 @@ public abstract class PeriodicJob(IServiceScopeFactory scopes, ILogger logger) :
             try
             {
                 using var scope = scopes.CreateScope();
+                using var work = scope.ServiceProvider.GetRequiredService<MaintenanceGate>().TryBeginWork();
+                if (work is null) continue; // حالت نگهداری (بازیابی پشتیبان)
                 scope.ServiceProvider.GetRequiredService<UserContext>().SetSystem(GetType().Name);
                 await RunAsync(scope.ServiceProvider, stoppingToken);
             }
@@ -80,49 +81,6 @@ public sealed class ScheduledReportJob(IServiceScopeFactory scopes, ILogger<Sche
             logger.LogInformation("Scheduled report {Key} written to {Path}", s.ReportKey, path);
         }
         if (due.Count > 0) await db.SaveChangesAsync(ct);
-    }
-}
-
-public sealed class BackupOptions
-{
-    public bool Enabled { get; set; } = true;
-    public string Folder { get; set; } = "data/backups";
-    public int IntervalHours { get; set; } = 24;
-    public int KeepLast { get; set; } = 14;
-}
-
-/// <summary>پشتیبان‌گیری خودکار پایگاه داده (SQLite: کپی آنلاین، SQL Server: BACKUP DATABASE).</summary>
-public sealed class BackupService(AppDbContext db, IOptions<BackupOptions> options, ILogger<BackupService> logger)
-{
-    public async Task<string> BackupAsync(CancellationToken ct = default)
-    {
-        var folder = Path.GetFullPath(options.Value.Folder);
-        Directory.CreateDirectory(folder);
-        var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
-        string path;
-        if (db.Database.IsSqlite())
-        {
-            path = Path.Combine(folder, $"novinerp-{stamp}.db");
-            var source = (SqliteConnection)db.Database.GetDbConnection();
-            await source.OpenAsync(ct);
-            await using var dest = new SqliteConnection($"Data Source={path}");
-            await dest.OpenAsync(ct);
-            source.BackupDatabase(dest);
-        }
-        else if (db.Database.IsSqlServer())
-        {
-            path = Path.Combine(folder, $"novinerp-{stamp}.bak");
-            var dbName = db.Database.GetDbConnection().Database;
-            await db.Database.ExecuteSqlRawAsync($"BACKUP DATABASE [{dbName}] TO DISK = N'{path.Replace("'", "''")}' WITH INIT, COMPRESSION", ct);
-        }
-        else
-        {
-            throw new BusinessException("برای PostgreSQL از pg_dump یا اسکریپت deploy/backup-postgres.sh استفاده کنید.");
-        }
-        foreach (var old in Directory.GetFiles(folder, "novinerp-*").OrderByDescending(f => f).Skip(options.Value.KeepLast))
-            File.Delete(old);
-        logger.LogInformation("Database backup created: {Path}", path);
-        return path;
     }
 }
 

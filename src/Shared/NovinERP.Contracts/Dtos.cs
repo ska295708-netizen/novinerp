@@ -261,3 +261,12 @@ public sealed record ImportResultDto(int Total, int Inserted, int Updated, int F
 public sealed record NotificationDto(Guid Id, string Title, string? Body, string Level, string? Link, DateTime CreatedAt, bool IsRead);
 
 public sealed record SearchResultDto(string Type, string TypeTitle, Guid Id, string Title, string? Subtitle, string Link, string? Icon);
+
+// ------------------------------------------------------------------ پشتیبان‌گیری و بازیابی
+/// <summary>فایل پشتیبان. Kind: backup (دستی/خودکار)، prerestore (خودکار پیش از بازیابی)، upload (بارگذاری‌شده).</summary>
+public sealed record BackupFileDto(string Name, long SizeBytes, DateTime CreatedAt, string Kind, string KindTitle);
+
+/// <summary>بازیابی پایگاه داده؛ رمز عبور کاربر جاری برای تأیید دوباره الزامی است.</summary>
+public sealed record RestoreBackupRequest(string Password);
+
+public sealed record RestoreResultDto(string Restored, string SafetyBackup, string Message);

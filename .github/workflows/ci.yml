@@ -36,6 +36,8 @@ jobs:
         run: dotnet restore NovinERP.sln
       - name: Build
         run: dotnet build NovinERP.sln -c Release --no-restore
+      - name: PostgreSQL client (pg_dump/pg_restore for backup tests)
+        run: pg_dump --version || (sudo apt-get update && sudo apt-get install -y postgresql-client)
       - name: Unit & integration tests
         run: dotnet test tests/NovinERP.Tests -c Release --no-build --logger "trx;LogFileName=results.trx"
         env:
