@@ -1,0 +1,73 @@
+@page "/alarms"
+@attribute [Authorize(Policy = Permissions.IIoT.View)]
+@implements IDisposable
+@inject NovinERP.Application.IIoT.AlarmService Alarms
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+
+<PageTitle>مدیریت آلارم | نوین ERP</PageTitle>
+<PageHeader Title="مدیریت آلارم (ISA-18.2)" Icon="@Icons.Material.Filled.Warning" Subtitle="آلارم‌های فعال، تأییدنشده و تاریخچه با شدت، مقدار و زمان رفع">
+    <Actions>
+        <MudSwitch T="bool" Value="_activeOnly" ValueChanged="OnActive" Color="Color.Primary" Label="فقط فعال/تأییدنشده" />
+        @if (User.HasPermission(Permissions.IIoT.AckAlarms))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Warning" StartIcon="@Icons.Material.Filled.DoneAll" OnClick="AckAllAsync">تأیید همه</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="card">
+    <MudTable Items="_alarms" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="calc(100vh - 250px)">
+        <HeaderContent><MudTh>شدت</MudTh><MudTh>پیام</MudTh><MudTh>ماشین</MudTh><MudTh>تگ</MudTh><MudTh>مقدار</MudTh><MudTh>زمان وقوع</MudTh><MudTh>وضعیت</MudTh><MudTh>تأیید</MudTh><MudTh>رفع</MudTh><MudTh></MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd><MudChip T="string" Size="Size.Small" Color="@Fmt.SeverityColor(context.Severity)">@context.SeverityTitle</MudChip></MudTd>
+            <MudTd><b>@context.Message</b></MudTd>
+            <MudTd>@context.Machine</MudTd>
+            <MudTd>@context.Tag</MudTd>
+            <MudTd Class="num">@Fmt.N(context.Value, 2)</MudTd>
+            <MudTd>@Fmt.DateTime(context.RaisedAt)</MudTd>
+            <MudTd>@(context.State switch { "Active" => "🔴 فعال", "Acknowledged" => "🟠 تأییدشده", _ => "🟢 برطرف‌شده" })</MudTd>
+            <MudTd style="font-size:.75rem">@context.AcknowledgedBy<br />@Fmt.DateTime(context.AcknowledgedAt)</MudTd>
+            <MudTd style="font-size:.75rem">@Fmt.DateTime(context.ClearedAt)</MudTd>
+            <MudTd>@if (context.AcknowledgedAt is null && User.HasPermission(Permissions.IIoT.AckAlarms)) { <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" OnClick="() => AckAsync(context.Id)">تأیید</MudButton> }</MudTd>
+        </RowTemplate>
+        <NoRecordsContent><div class="pa-6">✅ آلارمی وجود ندارد.</div></NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<AlarmDto> _alarms = [];
+    private bool _activeOnly = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Bus.AlarmRaised += OnAlarm;
+        Bus.AlarmChanged += OnAlarm;
+    }
+
+    private async Task LoadAsync() => _alarms = await Alarms.ListAsync(_activeOnly, take: 500);
+    private async Task OnActive(bool v) { _activeOnly = v; await LoadAsync(); }
+
+    private async Task AckAsync(Guid id)
+    {
+        await Alarms.AcknowledgeAsync(id, null);
+        await LoadAsync();
+    }
+
+    private async Task AckAllAsync()
+    {
+        var n = await Alarms.AcknowledgeAllAsync();
+        Snackbar.Add($"{n} آلارم تأیید شد.", MudSeverity.Success);
+        await LoadAsync();
+    }
+
+    private void OnAlarm(AlarmDto a) => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose()
+    {
+        Bus.AlarmRaised -= OnAlarm;
+        Bus.AlarmChanged -= OnAlarm;
+    }
+}

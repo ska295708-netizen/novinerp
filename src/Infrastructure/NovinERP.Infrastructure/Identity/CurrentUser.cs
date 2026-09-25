@@ -35,7 +35,7 @@ public sealed class UserContext : ISystemIdentityScope
     }
 }
 
-public sealed class CurrentUser(UserContext context, IHttpContextAccessor http, PermissionService permissions) : ICurrentUser
+public sealed class CurrentUser(UserContext context, IHttpContextAccessor http, IServiceProvider services) : ICurrentUser
 {
     private ClaimsPrincipal? Principal => context.Principal ?? http.HttpContext?.User;
 
@@ -50,6 +50,7 @@ public sealed class CurrentUser(UserContext context, IHttpContextAccessor http, 
         if (context.IsInitialized) return Permissions.Has(context.Permissions, permission);
         // مسیر پشتیبان: بارگذاری همزمان (فقط اگر میان‌افزار مجوزها را بارگذاری نکرده باشد)
         if (UserId is not { } id) return false;
+        var permissions = (PermissionService)services.GetService(typeof(PermissionService))!;
         var perms = permissions.GetPermissionsAsync(id).GetAwaiter().GetResult();
         context.Set(Principal!, perms);
         return Permissions.Has(perms, permission);

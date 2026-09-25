@@ -1,0 +1,122 @@
+@page "/quality/inspect"
+@attribute [Authorize(Policy = Permissions.Quality.Inspect)]
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Quality.QualityService Quality
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject ISnackbar Snackbar
+
+<PageTitle>ثبت بازرسی | نوین ERP</PageTitle>
+<PageHeader Title="ثبت بازرسی و اندازه‌گیری" Icon="@Icons.Material.Filled.Rule" Subtitle="ثبت نتایج بر اساس طرح کنترل؛ تصمیم قبول/رد خودکار، مسدودسازی بچ و ایجاد NCR در صورت عدم انطباق" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="4">
+        <MudPaper Class="card pa-4">
+            <MudSelect T="Guid?" Value="_planId" ValueChanged="OnPlan" Label="طرح کنترل" Variant="Variant.Outlined" Class="mb-3">
+                @foreach (var p in _plans) { <MudSelectItem T="Guid?" Value="@p.Id">@p.Name</MudSelectItem> }
+            </MudSelect>
+            <LookupField Route="work-orders" Label="دستور کار (اختیاری)" @bind-Value="_workOrderId" Class="mb-3" />
+            <LookupField Route="lots" Label="بچ (اختیاری)" @bind-Value="_lotId" Class="mb-3" />
+            <LookupField Route="machines" Label="ماشین (اختیاری)" @bind-Value="_machineId" Class="mb-3" />
+            <MudNumericField T="int" Value="_samples" ValueChanged="OnSamples" Label="تعداد نمونه" Variant="Variant.Outlined" Min="1" Max="30" />
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="8">
+        @if (_chars.Count > 0)
+        {
+            <MudPaper Class="card pa-4">
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <thead>
+                        <tr><th>مشخصه</th><th>حدود</th>@for (var i = 1; i <= _samples; i++) { <th>نمونه @i</th> }</tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in _chars)
+                        {
+                            <tr>
+                                <td><b>@c.Name</b> @(c.IsCritical ? "⭐" : "")</td>
+                                <td style="font-size:.75rem" class="num">@(c.Type == NovinERP.Domain.Common.CharacteristicType.Variable ? $"{c.Lsl} – {c.Usl} {c.Unit}" : "قبول/رد")</td>
+                                @for (var i = 0; i < _samples; i++)
+                                {
+                                    var idx = i;
+                                    <td style="min-width:90px">
+                                        @if (c.Type == NovinERP.Domain.Common.CharacteristicType.Variable)
+                                        {
+                                            <MudNumericField T="double?" Value="_values[c.Id][idx]" ValueChanged="v => _values[c.Id][idx] = v" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                                             Error="@(_values[c.Id][idx] is { } v && !c.IsInSpec(v))" />
+                                        }
+                                        else
+                                        {
+                                            <MudCheckBox T="bool" Value="_passes[c.Id][idx]" ValueChanged="v => _passes[c.Id][idx] = v" Color="Color.Success" Label="قبول" />
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+                <MudTextField T="string" @bind-Value="_notes" Label="یادداشت" Variant="Variant.Outlined" Class="mt-3" />
+                <div class="d-flex justify-end mt-3"><MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">ثبت نتایج بازرسی</MudButton></div>
+            </MudPaper>
+        }
+        else
+        {
+            <MudPaper Class="card pa-8 mud-text-secondary">یک طرح کنترل انتخاب کنید.</MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<NovinERP.Domain.Quality.InspectionPlan> _plans = [];
+    private List<NovinERP.Domain.Quality.QualityCharacteristic> _chars = [];
+    private Guid? _planId, _workOrderId, _lotId, _machineId;
+    private int _samples = 5;
+    private string? _notes;
+    private Dictionary<Guid, double?[]> _values = [];
+    private Dictionary<Guid, bool[]> _passes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _plans = await Db.InspectionPlans.AsNoTracking().Include(p => p.Characteristics).Where(p => p.IsActive).ToListAsync();
+        if (_plans.Count > 0) await OnPlan(_plans[0].Id);
+    }
+
+    private Task OnPlan(Guid? id)
+    {
+        _planId = id;
+        var plan = _plans.FirstOrDefault(p => p.Id == id);
+        _chars = plan?.Characteristics.OrderByDescending(c => c.IsCritical).ToList() ?? [];
+        _samples = Math.Clamp(plan?.SampleSize ?? 5, 1, 30);
+        Reset();
+        return Task.CompletedTask;
+    }
+
+    private void OnSamples(int n) { _samples = Math.Clamp(n, 1, 30); Reset(); }
+
+    private void Reset()
+    {
+        _values = _chars.ToDictionary(c => c.Id, _ => new double?[_samples]);
+        _passes = _chars.ToDictionary(c => c.Id, _ => Enumerable.Repeat(true, _samples).ToArray());
+    }
+
+    private async Task SaveAsync()
+    {
+        var plan = _plans.First(p => p.Id == _planId);
+        var measurements = new List<MeasurementEntry>();
+        foreach (var c in _chars)
+            for (var i = 0; i < _samples; i++)
+            {
+                if (c.Type == NovinERP.Domain.Common.CharacteristicType.Variable)
+                {
+                    if (_values[c.Id][i] is { } v) measurements.Add(new MeasurementEntry(c.Id, v, null));
+                }
+                else measurements.Add(new MeasurementEntry(c.Id, null, _passes[c.Id][i]));
+            }
+        if (measurements.Count == 0) { Snackbar.Add("حداقل یک اندازه‌گیری وارد کنید.", MudSeverity.Warning); return; }
+        try
+        {
+            var r = await Quality.RecordInspectionAsync(new RecordInspectionRequest(null, plan.Id, plan.ItemId ?? Guid.Empty, _workOrderId, _lotId, plan.Type.ToString(), _samples, measurements, _notes, _machineId));
+            Snackbar.Add(r.Message ?? "ثبت شد", r.Message?.Contains("مردود") == true ? MudSeverity.Warning : MudSeverity.Success);
+            Reset();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

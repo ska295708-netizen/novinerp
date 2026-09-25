@@ -1,0 +1,50 @@
+@inject NovinERP.Infrastructure.Identity.UserAdminService Admin
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_userName" Label="نام کاربری *" Variant="Variant.Outlined" Class="ltr" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_fullName" Label="نام کامل *" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_email" Label="ایمیل" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_phone" Label="موبایل" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12"><MudTextField T="string" @bind-Value="_password" Label="@(User is null ? "رمز عبور *" : "رمز عبور جدید (خالی = بدون تغییر)")" InputType="InputType.Password" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12">
+                <MudSelect T="string" @bind-SelectedValues="_roles" MultiSelection="true" Label="نقش‌ها" Variant="Variant.Outlined">
+                    @foreach (var r in AllRoles) { <MudSelectItem Value="r">@r</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12"><MudSwitch T="bool" @bind-Value="_active" Color="Color.Success" Label="حساب فعال" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">ذخیره</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public UserDto? User { get; set; }
+    [Parameter] public List<string> AllRoles { get; set; } = [];
+    private string? _userName, _fullName, _email, _phone, _password;
+    private IEnumerable<string> _roles = [];
+    private bool _active = true;
+
+    protected override void OnInitialized()
+    {
+        if (User is null) return;
+        (_userName, _fullName, _email, _phone, _active, _roles) = (User.UserName, User.FullName, User.Email, User.Phone, User.IsActive, User.Roles);
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var r = await Admin.SaveUserAsync(new SaveUserRequest(User?.Id, _userName ?? "", _fullName ?? "", _email, _phone, _active, _password, _roles.ToList()));
+            Snackbar.Add(r.Message ?? "ذخیره شد", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

@@ -1,0 +1,87 @@
+@page "/data-center"
+@attribute [Authorize(Policy = Permissions.Integration.Export)]
+@inject NovinERP.Application.Data.EntityRegistry Registry
+@inject NovinERP.Application.Data.DataTransferService Transfer
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>ورود و خروج داده | نوین ERP</PageTitle>
+<PageHeader Title="مرکز ورود و خروج داده" Icon="@Icons.Material.Filled.ImportExport" Subtitle="انتقال انبوه داده از/به Excel، CSV، JSON و XML برای همه موجودیت‌ها — با Upsert هوشمند بر اساس کد/شماره و پشتیبانی از عناوین فارسی ستون‌ها" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudPaper Class="card pa-4">
+            <MudSelect T="string" @bind-Value="_route" Label="موجودیت" Variant="Variant.Outlined" Class="mb-3">
+                @foreach (var d in Registry.All.Where(d => User.HasPermission(d.ViewPermission)).OrderBy(d => d.Module).ThenBy(d => d.Title))
+                {
+                    <MudSelectItem Value="d.Route">@d.Module — @d.Title @(d.AllowImport ? "" : "(فقط خروجی)")</MudSelectItem>
+                }
+            </MudSelect>
+            <div class="card-title mb-2">خروجی</div>
+            <div class="d-flex gap-2 flex-wrap mb-4">
+                @foreach (var f in new[] { "xlsx", "csv", "json", "xml", "pdf" })
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="() => ExportAsync(f)" Disabled="_route is null">@f.ToUpperInvariant()</MudButton>
+                }
+            </div>
+            @if (_route is not null && Registry.ByRoute(_route)?.AllowImport == true && User.HasPermission(Permissions.Integration.Import))
+            {
+                <div class="card-title mb-2">ورود داده</div>
+                <div class="d-flex gap-2 align-center">
+                    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Description" OnClick="TemplateAsync">دریافت فایل الگو</MudButton>
+                    <MudFileUpload T="IBrowserFile" FilesChanged="ImportAsync" Accept=".xlsx,.csv,.json,.xml">
+                        <ActivatorContent><MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Upload">انتخاب و ورود فایل</MudButton></ActivatorContent>
+                    </MudFileUpload>
+                </div>
+            }
+            @if (_result is not null)
+            {
+                <MudAlert Severity="@(_result.Failed > 0 ? MudSeverity.Warning : MudSeverity.Success)" Class="mt-3">
+                    کل: @_result.Total — جدید: @_result.Inserted — به‌روزرسانی: @_result.Updated — خطا: @_result.Failed
+                    @foreach (var e in _result.Errors.Take(20)) { <div style="font-size:.78rem">• @e</div> }
+                </MudAlert>
+            }
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="card pa-4">
+            <div class="card-title mb-2">راهنما</div>
+            <ul style="line-height:2.2;font-size:.88rem">
+                <li>ستون‌ها را می‌توانید با نام فارسی (مثلاً «کد»، «نام») یا نام فنی (Code, Name) وارد کنید.</li>
+                <li>اگر «کد» یا «شماره» رکورد موجود باشد، رکورد به‌روزرسانی و در غیر این صورت ایجاد می‌شود.</li>
+                <li>برای فیلدهای ارجاعی (مثل «گروه»، «واحد») می‌توانید کد رکورد مرتبط را بنویسید.</li>
+                <li>تاریخ‌ها به صورت شمسی (۱۴۰۵/۰۷/۰۳) یا میلادی ISO پذیرفته می‌شوند.</li>
+                <li>مقادیر بلی/خیر: 1، true، بله، فعال.</li>
+                <li>همه عملیات ورود و خروج در گزارش ممیزی ثبت می‌شود.</li>
+            </ul>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string? _route = "items";
+    private ImportResultDto? _result;
+
+    private async Task ExportAsync(string format)
+    {
+        try { var (c, t, n) = await Transfer.ExportAsync(_route!, format, null, null); await JS.DownloadAsync(n, c, t); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task TemplateAsync() => await JS.DownloadAsync($"{_route}-template.xlsx", Transfer.Template(_route!), NovinERP.Application.Reports.ReportService.ContentTypeOf("xlsx"));
+
+    private async Task ImportAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+        try
+        {
+            await using var s = file.OpenReadStream(50 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await s.CopyToAsync(ms);
+            ms.Position = 0;
+            _result = await Transfer.ImportAsync(_route!, ms, file.Name);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

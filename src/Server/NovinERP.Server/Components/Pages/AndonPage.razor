@@ -1,0 +1,106 @@
+@page "/andon"
+@layout EmptyLayout
+@attribute [Authorize(Policy = Permissions.Dashboard.View)]
+@implements IDisposable
+@inject NovinERP.Application.Dashboard.MachineMonitorService Monitor
+@inject NovinERP.Application.IIoT.AlarmService Alarms
+@inject NovinERP.Infrastructure.Identity.UserContext UserCtx
+@inject NovinERP.Infrastructure.Identity.PermissionService PermissionSvc
+@inject AuthenticationStateProvider AuthState
+@inject LiveEventBus Bus
+@inject IJSRuntime JS
+
+<PageTitle>تابلوی اندون | نوین ERP</PageTitle>
+<MudThemeProvider Theme="AppTheme.Theme" IsDarkMode="true" />
+<MudRTLProvider RightToLeft="true">
+<div class="andon" dir="rtl">
+    <div class="d-flex justify-space-between align-center mb-4">
+        <div class="d-flex align-center gap-3">
+            <img src="img/logo.svg" width="48" />
+            <div>
+                <div style="font-size:1.6rem;font-weight:900">تابلوی وضعیت سالن تولید</div>
+                <div style="opacity:.7">@DateTime.UtcNow.ToShamsiLong() — @PersianDate.ToLocal(DateTime.UtcNow).ToString("HH:mm:ss")</div>
+            </div>
+        </div>
+        <div class="d-flex gap-6 align-center">
+            <div style="text-align:center"><div class="andon-big" style="color:@Fmt.OeeHex(_plantOee)">@Fmt.Pct(_plantOee)</div><div>OEE شیفت</div></div>
+            <div style="text-align:center"><div class="andon-big" style="color:#4ade80">@_machines.Count(m => m.State == "Running")/@_machines.Count</div><div>در حال کار</div></div>
+            <div style="text-align:center"><div class="andon-big" style="color:@(_alarms > 0 ? "#f87171" : "#94a3b8")">@_alarms</div><div>آلارم فعال</div></div>
+            <MudIconButton Icon="@Icons.Material.Filled.Fullscreen" Color="Color.Inherit" OnClick="@(() => JS.InvokeVoidAsync("novin.toggleFullscreen"))" />
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Inherit" Href="/" />
+        </div>
+    </div>
+    <div class="andon-grid">
+        @foreach (var m in _machines)
+        {
+            <div class="andon-card @m.State">
+                <div class="d-flex justify-space-between align-center">
+                    <div style="font-size:1.35rem;font-weight:800">@m.Name</div>
+                    <div style="padding:6px 14px;border-radius:12px;font-weight:800;background:@Fmt.StateHex(m.State);color:#fff">@m.StateTitle</div>
+                </div>
+                <div style="opacity:.7;margin-top:4px">@m.WorkCenter · از @Fmt.Ago(m.StateSince)</div>
+                <div class="d-flex justify-space-between align-end mt-3">
+                    <div>
+                        <div style="opacity:.7">OEE</div>
+                        <div class="andon-big" style="color:@Fmt.OeeHex(m.Oee)">@Fmt.Pct(m.Oee)</div>
+                    </div>
+                    <div style="text-align:left">
+                        <div style="opacity:.7">شمارنده</div>
+                        <div style="font-size:2rem;font-weight:900" class="num">@m.TotalCount.ToString("#,0")</div>
+                    </div>
+                </div>
+                @if (m.CurrentWorkOrder is not null)
+                {
+                    <div class="mt-2" style="font-size:1rem"><b>@m.CurrentWorkOrder</b> — @m.CurrentItem</div>
+                    <MudProgressLinear Value="@(m.CurrentProgress ?? 0)" Color="Color.Success" Size="Size.Large" Rounded="true" Class="mt-1" />
+                }
+                @if (m.ActiveAlarms > 0)
+                {
+                    <div class="mt-2" style="color:#fca5a5;font-weight:700">⚠ @m.ActiveAlarms آلارم فعال</div>
+                }
+            </div>
+        }
+    </div>
+</div>
+</MudRTLProvider>
+
+@code {
+    private List<MachineStatusDto> _machines = [];
+    private double _plantOee;
+    private int _alarms;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await NovinERP.Server.Security.UserCircuitHandler.InitializeAsync(AuthState, UserCtx, PermissionSvc);
+        await LoadAsync();
+        Bus.MachineState += OnState;
+        Bus.AlarmRaised += OnAlarm;
+        _timer = new Timer(_ => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); }), null, 10_000, 10_000);
+    }
+
+    private async Task LoadAsync()
+    {
+        _machines = await Monitor.GetStatusesAsync();
+        var withData = _machines.Where(m => m.Oee > 0).ToList();
+        _plantOee = withData.Count == 0 ? 0 : Math.Round(withData.Average(m => m.Oee), 1);
+        _alarms = (await Alarms.ListAsync(true)).Count(a => a.State != "Cleared");
+    }
+
+    private void OnState(MachineStateChangedDto s) => InvokeAsync(async () =>
+    {
+        var i = _machines.FindIndex(m => m.Id == s.MachineId);
+        if (i >= 0) _machines[i] = _machines[i] with { State = s.State, StateTitle = s.StateTitle, StateSince = s.Since };
+        if (s.State is "Down" or "Alarm") { try { await JS.InvokeVoidAsync("novin.beep", 660, 400); } catch (JSDisconnectedException) { } }
+        StateHasChanged();
+    });
+
+    private void OnAlarm(AlarmDto a) => InvokeAsync(() => { _alarms++; StateHasChanged(); });
+
+    public void Dispose()
+    {
+        Bus.MachineState -= OnState;
+        Bus.AlarmRaised -= OnAlarm;
+        _timer?.Dispose();
+    }
+}

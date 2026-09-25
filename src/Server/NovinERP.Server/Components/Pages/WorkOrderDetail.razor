@@ -1,0 +1,236 @@
+@page "/work-orders/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.Production.View)]
+@implements IDisposable
+@inject NovinERP.Application.Production.WorkOrderService Service
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+
+<PageTitle>@(_d?.Header.Number ?? "دستور کار") | نوین ERP</PageTitle>
+
+@if (_d is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    var h = _d.Header;
+    <PageHeader Title="@($"دستور کار {h.Number}")" Icon="@Icons.Material.Filled.Assignment" Subtitle="@($"{h.ItemCode} — {h.ItemName}")">
+        <Actions>
+            <MudChip T="string" Color="@Fmt.WoColor(h.Status)" Size="Size.Large">@h.StatusTitle</MudChip>
+            @if (h.Status is "Draft" or "Planned" && Can(Permissions.Production.Release))
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.RocketLaunch" OnClick="@(() => ActAsync("release"))">آزادسازی</MudButton>
+            }
+            @if (h.Status is "Released" or "InProgress" or "OnHold" && Can(Permissions.Production.Report))
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.AddTask" OnClick="() => ReportAsync(null)">ثبت تولید</MudButton>
+            }
+            @if (h.Status is "Released" or "InProgress" && Can(Permissions.Production.Report))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Pause" OnClick="@(() => ActAsync("hold"))">توقف</MudButton>
+            }
+            @if (h.Status == "OnHold" && Can(Permissions.Production.Report))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => ActAsync("resume"))">ادامه</MudButton>
+            }
+            @if (h.Status is "Released" or "InProgress" or "OnHold" && Can(Permissions.Production.Report))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.DoneAll" OnClick="@(() => ActAsync("complete"))">تکمیل</MudButton>
+            }
+            @if (h.Status == "Completed" && Can(Permissions.Production.Close))
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Dark" StartIcon="@Icons.Material.Filled.Lock" OnClick="@(() => ActAsync("close"))">بستن و محاسبه بها</MudButton>
+            }
+            @if (h.Status is "Draft" or "Planned" or "Released" or "OnHold" && Can(Permissions.Production.Release))
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" OnClick="@(() => ActAsync("cancel"))" Title="لغو" />
+            }
+            <MudIconButton Icon="@Icons.Material.Filled.Print" OnClick="@(() => JS.InvokeVoidAsync("novin.print"))" Title="چاپ" />
+        </Actions>
+    </PageHeader>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="8">
+            <MudPaper Class="card pa-4">
+                <MudGrid>
+                    <MudItem xs="6" sm="3"><div class="kpi-title">مقدار برنامه</div><div class="kpi-value num">@Fmt.N(h.PlannedQty)</div></MudItem>
+                    <MudItem xs="6" sm="3"><div class="kpi-title">تولید سالم</div><div class="kpi-value num" style="color:#16a34a">@Fmt.N(h.GoodQty)</div></MudItem>
+                    <MudItem xs="6" sm="3"><div class="kpi-title">ضایعات</div><div class="kpi-value num" style="color:#dc2626">@Fmt.N(h.ScrapQty)</div></MudItem>
+                    <MudItem xs="6" sm="3"><div class="kpi-title">باقیمانده</div><div class="kpi-value num">@Fmt.N(Math.Max(0, h.PlannedQty - h.GoodQty))</div></MudItem>
+                </MudGrid>
+                <MudProgressLinear Value="@((double)h.ProgressPercent)" Color="@(h.IsLate ? Color.Error : Color.Success)" Size="Size.Large" Rounded="true" Class="mt-4">
+                    <b>@Fmt.Pct(h.ProgressPercent)</b>
+                </MudProgressLinear>
+                <MudGrid Class="mt-2" Spacing="1">
+                    <MudItem xs="6" sm="3"><small class="mud-text-secondary">شروع برنامه</small><div>@Fmt.DateTime(h.PlannedStart)</div></MudItem>
+                    <MudItem xs="6" sm="3"><small class="mud-text-secondary">پایان برنامه</small><div>@Fmt.DateTime(h.PlannedEnd)</div></MudItem>
+                    <MudItem xs="6" sm="3"><small class="mud-text-secondary">شروع واقعی</small><div>@Fmt.DateTime(h.ActualStart)</div></MudItem>
+                    <MudItem xs="6" sm="3"><small class="mud-text-secondary">موعد تحویل</small><div style="@(h.IsLate ? "color:#dc2626;font-weight:700" : "")">@Fmt.Date(h.DueDate) @(h.IsLate ? "(تأخیر)" : "")</div></MudItem>
+                </MudGrid>
+                @if (!string.IsNullOrEmpty(_d.Notes)) { <MudAlert Severity="MudSeverity.Normal" Dense="true" Class="mt-3">@_d.Notes</MudAlert> }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="card pa-4" Style="height:100%">
+                <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.Payments" Color="Color.Primary" /> بهای تمام‌شده</div>
+                @if (User.HasPermission(Permissions.Inventory.ViewCost))
+                {
+                    <NChart Height="180" Series="@([new NSeries("بها", [new("مواد", _d.Cost.Material), new("دستمزد", _d.Cost.Labor), new("ماشین", _d.Cost.Machine), new("سربار", _d.Cost.Overhead)], "donut")])" ShowLegend="true" />
+                    <div class="d-flex justify-space-between mt-2"><span>جمع کل</span><b class="num">@Fmt.Money(_d.Cost.Total) ریال</b></div>
+                    <div class="d-flex justify-space-between"><span>بهای واحد واقعی</span><b class="num">@Fmt.Money(_d.Cost.UnitCost)</b></div>
+                    <div class="d-flex justify-space-between"><span>بهای واحد استاندارد</span><span class="num">@Fmt.Money(_d.Cost.StandardUnitCost)</span></div>
+                    <div class="d-flex justify-space-between"><span>انحراف</span><b class="num" style="color:@(_d.Cost.VariancePercent > 0 ? "#dc2626" : "#16a34a")">@Fmt.Pct(_d.Cost.VariancePercent)</b></div>
+                }
+                else
+                {
+                    <MudText Class="mud-text-secondary">مجوز مشاهده بها را ندارید.</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4" Class="card" Color="Color.Primary" TabHeaderClass="px-2">
+                <MudTabPanel Text="عملیات" Icon="@Icons.Material.Filled.LinearScale" BadgeData="_d.Operations.Count">
+                    <MudTable Items="_d.Operations" Dense="true" Hover="true" Elevation="0" Class="px-2 pb-2">
+                        <HeaderContent><MudTh>ردیف</MudTh><MudTh>عملیات</MudTh><MudTh>مرکز کاری / ماشین</MudTh><MudTh>وضعیت</MudTh><MudTh>سالم</MudTh><MudTh>ضایعات</MudTh><MudTh>زمان برنامه (دقیقه)</MudTh><MudTh>زمان واقعی</MudTh><MudTh>شروع/پایان برنامه</MudTh><MudTh></MudTh></HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.Sequence</MudTd>
+                            <MudTd><b>@context.Name</b> @if (context.RequiresInspection) { <MudTooltip Text="نیاز به بازرسی کیفی"><MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" Color="Color.Info" /></MudTooltip> }</MudTd>
+                            <MudTd>@context.WorkCenter<div class="mud-text-secondary" style="font-size:.72rem">@context.Machine</div></MudTd>
+                            <MudTd><MudChip T="string" Size="Size.Small" Color="@OpColor(context.Status)">@context.StatusTitle</MudChip></MudTd>
+                            <MudTd Class="num">@Fmt.N(context.GoodQty)</MudTd>
+                            <MudTd Class="num">@Fmt.N(context.ScrapQty)</MudTd>
+                            <MudTd Class="num">@Fmt.N(context.PlannedMinutes)</MudTd>
+                            <MudTd Class="num">@Fmt.N(context.ActualRunMinutes)</MudTd>
+                            <MudTd style="font-size:.72rem">@Fmt.DateTime(context.PlannedStart)<br />@Fmt.DateTime(context.PlannedEnd)</MudTd>
+                            <MudTd>
+                                @if (h.Status is "Released" or "InProgress" or "OnHold" && Can(Permissions.Production.Report) && context.Status != "Completed")
+                                {
+                                    <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined">
+                                        @if (context.Status is "Pending" or "Ready" or "Paused" or "Setup")
+                                        {
+                                            <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Success" OnClick="@(() => OpAsync(context.Id, "start"))" Title="شروع" />
+                                        }
+                                        @if (context.Status == "Running")
+                                        {
+                                            <MudIconButton Icon="@Icons.Material.Filled.Pause" Color="Color.Warning" OnClick="@(() => OpAsync(context.Id, "pause"))" Title="توقف" />
+                                        }
+                                        <MudIconButton Icon="@Icons.Material.Filled.AddTask" Color="Color.Primary" OnClick="@(() => ReportAsync(context.Id))" Title="ثبت تولید" />
+                                        <MudIconButton Icon="@Icons.Material.Filled.Done" Color="Color.Tertiary" OnClick="@(() => OpAsync(context.Id, "complete"))" Title="پایان عملیات" />
+                                    </MudButtonGroup>
+                                }
+                            </MudTd>
+                        </RowTemplate>
+                        <ChildRowContent>
+                            @if (!string.IsNullOrEmpty(context.WorkInstructions) && _showSop)
+                            {
+                                <MudTr><td colspan="10" style="white-space:pre-line;font-size:.78rem;padding:6px 24px;background:var(--mud-palette-background)">📘 @context.WorkInstructions</td></MudTr>
+                            }
+                        </ChildRowContent>
+                    </MudTable>
+                    <MudSwitch T="bool" @bind-Value="_showSop" Label="نمایش دستورالعمل کار (SOP)" Color="Color.Info" Class="px-4 pb-3" />
+                </MudTabPanel>
+                <MudTabPanel Text="مواد" Icon="@Icons.Material.Filled.Inventory" BadgeData="_d.Materials.Count">
+                    <MudTable Items="_d.Materials" Dense="true" Hover="true" Elevation="0" Class="px-2 pb-2">
+                        <HeaderContent><MudTh>کد</MudTh><MudTh>نام</MudTh><MudTh>واحد</MudTh><MudTh>مقدار لازم</MudTh><MudTh>صادرشده</MudTh><MudTh>موجودی انبار</MudTh><MudTh>کسر خودکار</MudTh><MudTh>وضعیت</MudTh></HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.ItemCode</MudTd>
+                            <MudTd>@context.ItemName</MudTd>
+                            <MudTd>@context.Uom</MudTd>
+                            <MudTd Class="num">@Fmt.N(context.RequiredQty)</MudTd>
+                            <MudTd Class="num">@Fmt.N(context.IssuedQty)</MudTd>
+                            <MudTd Class="num">@Fmt.N(context.AvailableQty)</MudTd>
+                            <MudTd>@(context.Backflush ? "✓" : "")</MudTd>
+                            <MudTd>
+                                @if (context.AvailableQty >= context.RequiredQty - context.IssuedQty) { <MudChip T="string" Size="Size.Small" Color="Color.Success">کافی</MudChip> }
+                                else { <MudChip T="string" Size="Size.Small" Color="Color.Error">کسری @Fmt.N(context.RequiredQty - context.IssuedQty - context.AvailableQty)</MudChip> }
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                </MudTabPanel>
+                <MudTabPanel Text="گزارش‌های تولید" Icon="@Icons.Material.Filled.History" BadgeData="_d.Reports.Count">
+                    <MudTable Items="_d.Reports" Dense="true" Hover="true" Elevation="0" Class="px-2 pb-2" Height="420px" FixedHeader="true">
+                        <HeaderContent><MudTh>زمان</MudTh><MudTh>عملیات</MudTh><MudTh>ماشین</MudTh><MudTh>اپراتور</MudTh><MudTh>سالم</MudTh><MudTh>ضایعات</MudTh><MudTh>دلیل ضایعات</MudTh><MudTh>منبع</MudTh></HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@Fmt.DateTime(context.EndTime)</MudTd>
+                            <MudTd>@context.Operation</MudTd>
+                            <MudTd>@context.Machine</MudTd>
+                            <MudTd>@context.Employee</MudTd>
+                            <MudTd Class="num" Style="color:#16a34a">@Fmt.N(context.GoodQty)</MudTd>
+                            <MudTd Class="num" Style="color:#dc2626">@Fmt.N(context.ScrapQty)</MudTd>
+                            <MudTd>@context.ScrapReason</MudTd>
+                            <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(context.Source == "Sensor" ? Color.Info : Color.Default)">@(context.Source == "Sensor" ? "سنسور" : context.Source == "Manual" ? "دستی" : context.Source)</MudChip></MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                </MudTabPanel>
+            </MudTabs>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    private WorkOrderDetailDto? _d;
+    private bool _showSop;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+        Bus.WorkOrderChanged -= OnChanged;
+        Bus.WorkOrderChanged += OnChanged;
+    }
+
+    private async Task LoadAsync() => _d = await Service.GetAsync(Id);
+
+    private bool Can(string p) => User.HasPermission(p);
+
+    private async Task ActAsync(string action)
+    {
+        if (action is "cancel" or "close" or "complete")
+        {
+            var title = action switch { "cancel" => "لغو دستور کار", "close" => "بستن دستور کار", _ => "تکمیل دستور کار" };
+            var (ok, _) = await ConfirmDialog.ShowAsync(Dialogs, title, $"آیا از {title} {_d!.Header.Number} اطمینان دارید؟", action == "cancel" ? Color.Error : Color.Primary);
+            if (!ok) return;
+        }
+        try
+        {
+            var r = await Service.ChangeStatusAsync(Id, action);
+            Snackbar.Add(r.Message ?? "انجام شد", r.Message?.StartsWith("هشدار") == true ? MudSeverity.Warning : MudSeverity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task OpAsync(Guid opId, string action)
+    {
+        try
+        {
+            var r = await Service.OperationActionAsync(new OperationActionRequest(opId, action));
+            Snackbar.Add(r.Message ?? "انجام شد", MudSeverity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task ReportAsync(Guid? opId)
+    {
+        var p = new DialogParameters<ReportProductionDialog> { { x => x.Detail, _d! }, { x => x.OperationId, opId } };
+        var dlg = await Dialogs.ShowAsync<ReportProductionDialog>("ثبت تولید", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false }) await LoadAsync();
+    }
+
+    private void OnChanged(WorkOrderChangedDto w)
+    {
+        if (w.WorkOrderId == Id) InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    }
+
+    private static Color OpColor(string s) => s switch
+    {
+        "Running" => Color.Success, "Ready" => Color.Info, "Paused" => Color.Warning, "Completed" => Color.Tertiary, "Setup" => Color.Primary, _ => Color.Default
+    };
+
+    public void Dispose() => Bus.WorkOrderChanged -= OnChanged;
+}

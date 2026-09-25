@@ -1,0 +1,200 @@
+@page "/data/{Route}"
+@attribute [Authorize]
+@using NovinERP.Application.Data
+@inject EntityCrudService Crud
+@inject EntityRegistry Registry
+@inject DataTransferService Transfer
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>@(_d?.Title ?? "داده") | نوین ERP</PageTitle>
+
+@if (_d is null)
+{
+    <MudAlert Severity="MudSeverity.Error">موجودیت «@Route» یافت نشد.</MudAlert>
+}
+else if (!User.HasPermission(_d.ViewPermission))
+{
+    <AccessDenied />
+}
+else
+{
+    <PageHeader Title="@_d.Title" Icon="@IconMap.For(_d.Icon)" Subtitle="@($"{_d.Module} · {(_d.CanEdit ? "قابل ویرایش" : "فقط خواندنی (ثبت از طریق فرایند)")}")">
+        <Actions>
+            @if (_d.CanCreate && _canEdit)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">افزودن</MudButton>
+            }
+            <MudMenu Label="خروجی" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" Color="Color.Success">
+                <MudMenuItem OnClick="@(() => ExportAsync("xlsx"))">Excel</MudMenuItem>
+                <MudMenuItem OnClick="@(() => ExportAsync("pdf"))">PDF</MudMenuItem>
+                <MudMenuItem OnClick="@(() => ExportAsync("csv"))">CSV</MudMenuItem>
+                <MudMenuItem OnClick="@(() => ExportAsync("json"))">JSON</MudMenuItem>
+                <MudMenuItem OnClick="@(() => ExportAsync("xml"))">XML</MudMenuItem>
+            </MudMenu>
+            @if (_d.AllowImport && _canEdit && User.HasPermission(Permissions.Integration.Import))
+            {
+                <MudFileUpload T="IBrowserFile" FilesChanged="ImportAsync" Accept=".xlsx,.csv,.json,.xml">
+                    <ActivatorContent>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Upload">ورود از فایل</MudButton>
+                    </ActivatorContent>
+                </MudFileUpload>
+                <MudIconButton Icon="@Icons.Material.Filled.Description" OnClick="TemplateAsync" Title="دریافت فایل الگو" />
+            }
+        </Actions>
+    </PageHeader>
+
+    <MudPaper Class="card">
+        <MudTable @ref="_table" T="Dictionary<string, object?>" ServerData="LoadAsync" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="calc(100vh - 290px)"
+                  OnRowClick="@((TableRowClickEventArgs<Dictionary<string, object?>> e) => EditAsync(e.Item))" RowStyle="cursor:pointer" HorizontalScrollbar="true" Striped="true">
+            <ToolBarContent>
+                <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="جست‌وجو..." Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                              Immediate="false" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:320px" Clearable="true" />
+                <MudSpacer />
+                <MudSwitch T="bool" @bind-Value="_allColumns" Label="همه ستون‌ها" Color="Color.Primary" />
+            </ToolBarContent>
+            <HeaderContent>
+                @foreach (var f in Columns)
+                {
+                    <MudTh><MudTableSortLabel T="Dictionary<string, object?>" SortLabel="@f.Name">@f.Title</MudTableSortLabel></MudTh>
+                }
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                @foreach (var f in Columns)
+                {
+                    <MudTd DataLabel="@f.Title" Class="@(f.Kind is "int" or "long" or "decimal" or "double" ? "num" : "")">@Cell(context, f)</MudTd>
+                }
+                <MudTd>
+                    @if (_d.CanDelete && _canEdit)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => DeleteAsync(context)" />
+                    }
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><div class="pa-6">رکوردی یافت نشد.</div></NoRecordsContent>
+            <PagerContent><MudTablePager RowsPerPageString="تعداد در صفحه:" InfoFormat="{first_item}-{last_item} از {all_items}" PageSizeOptions="new[] { 25, 50, 100, 250 }" /></PagerContent>
+        </MudTable>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public string Route { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "id")] public Guid? OpenId { get; set; }
+    private EntityDescriptor? _d;
+    private MudTable<Dictionary<string, object?>>? _table;
+    private string? _search;
+    private bool _allColumns, _canEdit;
+
+    private IEnumerable<FieldDescriptor> Columns => _allColumns
+        ? _d!.Fields.Where(f => f.Name != "Id")
+        : _d!.Fields.Where(f => f.ShowInGrid).Take(10);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var changed = _d?.Route != Route;
+        _d = Registry.ByRoute(Route);
+        _canEdit = _d is not null && User.HasPermission(_d.EditPermission);
+        if (changed && _table is not null) { _search = null; await _table.ReloadServerData(); }
+        if (OpenId.HasValue && _d is not null)
+        {
+            var entity = await Crud.FindAsync(_d, OpenId.Value.ToString());
+            if (entity is not null) await EditAsync((await Crud.ToRowsAsync(_d, [entity], CancellationToken.None))[0]);
+        }
+    }
+
+    private async Task<TableData<Dictionary<string, object?>>> LoadAsync(TableState state, CancellationToken ct)
+    {
+        if (_d is null) return new TableData<Dictionary<string, object?>> { Items = [], TotalItems = 0 };
+        var res = await Crud.QueryAsync(_d, new QueryRequest
+        {
+            Page = state.Page + 1, PageSize = state.PageSize, Search = _search,
+            SortBy = state.SortLabel, Descending = state.SortDirection == SortDirection.Descending
+        }, ct);
+        return new TableData<Dictionary<string, object?>> { Items = res.Items, TotalItems = res.Total };
+    }
+
+    private async Task OnSearch(string? s)
+    {
+        _search = s;
+        if (_table is not null) await _table.ReloadServerData();
+    }
+
+    private static string Cell(Dictionary<string, object?> row, FieldDescriptor f)
+    {
+        if (row.TryGetValue(f.Name + "__text", out var text) && text is not null) return text.ToString()!;
+        var v = row.GetValueOrDefault(f.Name);
+        return v switch
+        {
+            null => "",
+            bool b => b ? "✓" : "—",
+            DateTime d => f.Kind == "datetime" && d.TimeOfDay != TimeSpan.Zero ? d.ToShamsiDateTime() : d.ToShamsi(),
+            DateOnly d => d.ToShamsi(),
+            TimeOnly t => t.ToString("HH:mm"),
+            decimal m => Fmt.N(m),
+            double dd => Fmt.N(dd, 3),
+            Guid g when f.LookupType is not null => "…",
+            _ => v.ToString() ?? ""
+        };
+    }
+
+    private async Task EditAsync(Dictionary<string, object?>? row)
+    {
+        var values = row is null
+            ? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["IsActive"] = true }
+            : new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase);
+        if (row is not null)
+            foreach (var f in _d!.Fields.Where(f => f.EnumType is not null))
+                if (values.GetValueOrDefault(f.Name) is string s) values[f.Name] = s;
+        var p = new DialogParameters<EntityEditDialog>
+        {
+            { x => x.Descriptor, _d! }, { x => x.Values, values }, { x => x.IsNew, row is null }, { x => x.ReadOnly, !_d!.CanEdit || !_canEdit }
+        };
+        var dlg = await Dialogs.ShowAsync<EntityEditDialog>(_d!.Title, p, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false } && _table is not null) await _table.ReloadServerData();
+    }
+
+    private async Task DeleteAsync(Dictionary<string, object?> row)
+    {
+        var (ok, _) = await ConfirmDialog.ShowAsync(Dialogs, "حذف رکورد", $"«{row.GetValueOrDefault("__display")}» حذف شود؟", Color.Error, "حذف", icon: Icons.Material.Filled.Delete);
+        if (!ok) return;
+        try
+        {
+            await Crud.DeleteAsync(_d!, row["Id"]!.ToString()!);
+            Snackbar.Add("حذف شد.", MudSeverity.Success);
+            await _table!.ReloadServerData();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task ExportAsync(string format)
+    {
+        try
+        {
+            var (content, type, name) = await Transfer.ExportAsync(Route, format, _search, null);
+            await JS.DownloadAsync(name, content, type);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task TemplateAsync() => await JS.DownloadAsync($"{Route}-template.xlsx", Transfer.Template(Route), NovinERP.Application.Reports.ReportService.ContentTypeOf("xlsx"));
+
+    private async Task ImportAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+        try
+        {
+            await using var s = file.OpenReadStream(50 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await s.CopyToAsync(ms);
+            ms.Position = 0;
+            var r = await Transfer.ImportAsync(Route, ms, file.Name);
+            Snackbar.Add($"ورود داده: {r.Inserted} جدید، {r.Updated} به‌روزرسانی، {r.Failed} خطا", r.Failed > 0 ? MudSeverity.Warning : MudSeverity.Success);
+            foreach (var e in r.Errors.Take(5)) Snackbar.Add(e, MudSeverity.Error);
+            await _table!.ReloadServerData();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

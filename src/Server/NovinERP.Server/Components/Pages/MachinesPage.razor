@@ -1,0 +1,80 @@
+@page "/machines"
+@attribute [Authorize(Policy = Permissions.Production.View)]
+@implements IDisposable
+@inject NovinERP.Application.Dashboard.MachineMonitorService Monitor
+@inject LiveEventBus Bus
+
+<PageTitle>پایش ماشین‌ها | نوین ERP</PageTitle>
+<PageHeader Title="پایش زنده ماشین‌آلات" Icon="@Icons.Material.Filled.Monitor" Subtitle="وضعیت، OEE شیفت جاری و مقادیر سنسورها به صورت بلادرنگ (SignalR)">
+    <Actions>
+        <MudTextField T="string" @bind-Value="_filter" Placeholder="فیلتر..." Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.FilterList" Style="max-width:220px" />
+        <MudSelect T="string" @bind-Value="_state" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="max-width:170px">
+            <MudSelectItem Value="@("")">همه وضعیت‌ها</MudSelectItem>
+            <MudSelectItem Value="@("Running")">در حال کار</MudSelectItem>
+            <MudSelectItem Value="@("Idle")">بیکار</MudSelectItem>
+            <MudSelectItem Value="@("Down")">توقف</MudSelectItem>
+            <MudSelectItem Value="@("Maintenance")">تعمیرات</MudSelectItem>
+        </MudSelect>
+    </Actions>
+</PageHeader>
+
+@if (_machines is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var m in Filtered)
+        {
+            <MudItem xs="12" sm="6" md="4" xl="3"><MachineCard Machine="m" /></MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private List<MachineStatusDto>? _machines;
+    private string? _filter;
+    private string _state = "";
+    private Timer? _timer;
+
+    private IEnumerable<MachineStatusDto> Filtered => _machines!.Where(m =>
+        (string.IsNullOrWhiteSpace(_filter) || m.Name.Contains(_filter) || m.Code.Contains(_filter, StringComparison.OrdinalIgnoreCase) || (m.WorkCenter ?? "").Contains(_filter))
+        && (_state == "" || m.State == _state));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _machines = await Monitor.GetStatusesAsync();
+        Bus.Telemetry += OnTelemetry;
+        Bus.MachineState += OnState;
+        _timer = new Timer(_ => InvokeAsync(async () => { _machines = await Monitor.GetStatusesAsync(); StateHasChanged(); }), null, 30_000, 30_000);
+    }
+
+    private void OnTelemetry(IReadOnlyList<TelemetryDto> values) => InvokeAsync(() =>
+    {
+        if (_machines is null) return;
+        var map = values.ToDictionary(v => v.TagId);
+        for (var i = 0; i < _machines.Count; i++)
+        {
+            var m = _machines[i];
+            if (!m.Tags.Any(t => map.ContainsKey(t.TagId))) continue;
+            _machines[i] = m with { Tags = m.Tags.Select(t => map.TryGetValue(t.TagId, out var v) ? t with { Value = v.Value, Timestamp = v.Timestamp, QualityGood = v.QualityGood } : t).ToList() };
+        }
+        StateHasChanged();
+    });
+
+    private void OnState(MachineStateChangedDto s) => InvokeAsync(() =>
+    {
+        var i = _machines?.FindIndex(m => m.Id == s.MachineId) ?? -1;
+        if (i < 0) return;
+        _machines![i] = _machines[i] with { State = s.State, StateTitle = s.StateTitle, StateSince = s.Since };
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Bus.Telemetry -= OnTelemetry;
+        Bus.MachineState -= OnState;
+        _timer?.Dispose();
+    }
+}

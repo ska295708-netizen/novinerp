@@ -1,0 +1,41 @@
+@page "/traceability"
+@attribute [Authorize(Policy = Permissions.Inventory.View)]
+@inject NovinERP.Application.Inventory.TraceabilityService Trace
+@inject ISnackbar Snackbar
+
+<PageTitle>ردیابی بچ | نوین ERP</PageTitle>
+<PageHeader Title="ردیابی کامل بچ (Genealogy)" Icon="@Icons.Material.Filled.AccountTree" Subtitle="ردیابی پسرو (از محصول تا مواد اولیه و تأمین‌کننده) و پیشرو (از ماده اولیه تا محصولات و مشتری) برای فراخوان محصول" />
+
+<MudPaper Class="card pa-4 mb-3">
+    <div class="d-flex gap-3 flex-wrap align-center">
+        <MudTextField T="string" @bind-Value="Lot" Label="شماره بچ / لات" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:320px" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.QrCode2" />
+        <MudToggleGroup T="bool" @bind-Value="_backward" Color="Color.Primary">
+            <MudToggleItem Value="true" Text="پسرو (مواد مصرفی)" />
+            <MudToggleItem Value="false" Text="پیشرو (محصولات)" />
+        </MudToggleGroup>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync">ردیابی</MudButton>
+    </div>
+</MudPaper>
+
+@if (_node is not null)
+{
+    <MudPaper Class="card pa-4"><TraceNode Node="_node" /></MudPaper>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "lot")] public string? Lot { get; set; }
+    private bool _backward = true;
+    private TraceNodeDto? _node;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(Lot)) await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Lot)) return;
+        _node = await Trace.TraceAsync(Lot.Trim(), _backward);
+        if (_node is null) Snackbar.Add("بچ یافت نشد.", MudSeverity.Warning);
+    }
+}

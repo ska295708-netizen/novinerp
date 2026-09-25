@@ -1,0 +1,47 @@
+@page "/profile"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Identity
+@using NovinERP.Infrastructure.Identity
+@inject UserManager<AppUser> Users
+@inject AuthenticationStateProvider Auth
+@inject NovinERP.Application.Abstractions.ICurrentUser Current
+@inject ISnackbar Snackbar
+
+<PageTitle>پروفایل | نوین ERP</PageTitle>
+<PageHeader Title="پروفایل کاربری" Icon="@Icons.Material.Filled.Person" />
+<MudGrid>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="card pa-4">
+            <MudText Typo="Typo.h6">@_fullName</MudText>
+            <MudText Class="mud-text-secondary ltr">@Current.UserName</MudText>
+            <div class="mt-2">@foreach (var r in _roles) { <MudChip T="string" Size="Size.Small" Color="Color.Primary">@r</MudChip> }</div>
+            <MudDivider Class="my-4" />
+            <div class="card-title mb-2">تغییر رمز عبور</div>
+            <MudTextField T="string" @bind-Value="_current" Label="رمز فعلی" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-2" />
+            <MudTextField T="string" @bind-Value="_new" Label="رمز جدید" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-2" />
+            <MudTextField T="string" @bind-Value="_confirm" Label="تکرار رمز جدید" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-2" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ChangeAsync">تغییر رمز</MudButton>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string? _current, _new, _confirm, _fullName;
+    private IList<string> _roles = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Users.GetUserAsync((await Auth.GetAuthenticationStateAsync()).User);
+        if (user is null) return;
+        _fullName = user.FullName;
+        _roles = await Users.GetRolesAsync(user);
+    }
+
+    private async Task ChangeAsync()
+    {
+        if (_new != _confirm) { Snackbar.Add("تکرار رمز مطابقت ندارد.", MudSeverity.Error); return; }
+        var user = await Users.GetUserAsync((await Auth.GetAuthenticationStateAsync()).User);
+        var res = await Users.ChangePasswordAsync(user!, _current ?? "", _new ?? "");
+        Snackbar.Add(res.Succeeded ? "رمز عبور تغییر کرد." : string.Join(" | ", res.Errors.Select(e => e.Description)), res.Succeeded ? MudSeverity.Success : MudSeverity.Error);
+    }
+}

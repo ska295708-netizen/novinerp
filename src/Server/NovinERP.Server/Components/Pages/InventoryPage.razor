@@ -1,0 +1,106 @@
+@page "/inventory"
+@attribute [Authorize(Policy = Permissions.Inventory.View)]
+@inject NovinERP.Application.Inventory.InventoryService Inventory
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>موجودی انبار | نوین ERP</PageTitle>
+<PageHeader Title="موجودی انبار و تراکنش‌ها" Icon="@Icons.Material.Filled.Warehouse" Subtitle="موجودی لحظه‌ای به تفکیک انبار و بچ، ارزش‌گذاری میانگین موزون، FEFO و کنترل نقطه سفارش">
+    <Actions>
+        <MudTextField T="string" @bind-Value="_scan" Placeholder="اسکن بارکد / کد کالا / بچ" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.QrCodeScanner" OnKeyUp="OnScanKey" Immediate="true" Style="max-width:280px" />
+        @if (User.HasPermission(Permissions.Inventory.Post))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => PostAsync(null)">تراکنش جدید</MudButton>
+        }
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FileDownload" Href="/api/v1/data/stock/export?format=xlsx" Target="_blank">Excel</MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_scanResult is not null)
+{
+    <MudAlert Severity="MudSeverity.Info" Class="mb-3" ShowCloseIcon="true" CloseIconClicked="() => _scanResult = null">
+        <b>@_scanResult.Code — @_scanResult.Name</b> (@_scanResult.Type) · موجودی کل: <b>@Fmt.N(_scanResult.OnHand) @_scanResult.Uom</b>
+        @foreach (var b in _scanResult.Balances) { <span class="mr-3">| @b.Warehouse @(b.Lot is null ? "" : $"[{b.Lot}]"): @Fmt.N(b.Quantity)</span> }
+    </MudAlert>
+}
+
+<MudGrid Spacing="3" Class="mb-1">
+    <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">اقلام دارای موجودی</div><div class="kpi-value">@_items.Select(i => i.ItemId).Distinct().Count()</div></div></MudItem>
+    <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">ارزش کل (میلیون ریال)</div><div class="kpi-value num">@Fmt.N((double)(_items.Sum(i => i.Value) / 1_000_000m), 1)</div></div></MudItem>
+    <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">زیر نقطه سفارش</div><div class="kpi-value" style="color:#dc2626">@_items.Where(i => i.BelowReorder).Select(i => i.ItemId).Distinct().Count()</div></div></MudItem>
+    <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">بچ‌های فعال</div><div class="kpi-value">@_items.Count(i => i.Lot is not null)</div></div></MudItem>
+</MudGrid>
+
+<MudPaper Class="card">
+    <MudTable Items="Filtered" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="calc(100vh - 400px)" Loading="_loading" SortLabel="مرتب‌سازی">
+        <ToolBarContent>
+            <MudTextField T="string" @bind-Value="_search" Placeholder="فیلتر کالا، انبار یا بچ" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:320px" />
+            <MudSpacer />
+            <MudCheckBox T="bool" @bind-Value="_onlyLow" Color="Color.Error" Label="فقط کالاهای زیر نقطه سفارش" />
+        </ToolBarContent>
+        <HeaderContent>
+            <MudTh><MudTableSortLabel SortBy="new Func<StockBalanceDto, object>(x => x.ItemCode)">کد</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel SortBy="new Func<StockBalanceDto, object>(x => x.ItemName)">نام کالا</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel SortBy="new Func<StockBalanceDto, object>(x => x.Warehouse)">انبار</MudTableSortLabel></MudTh>
+            <MudTh>بچ</MudTh><MudTh>انقضا</MudTh>
+            <MudTh><MudTableSortLabel SortBy="new Func<StockBalanceDto, object>(x => x.Quantity)">موجودی</MudTableSortLabel></MudTh>
+            <MudTh>واحد</MudTh><MudTh>رزرو</MudTh>
+            @if (_cost) { <MudTh>بهای میانگین</MudTh><MudTh><MudTableSortLabel SortBy="new Func<StockBalanceDto, object>(x => x.Value)">ارزش</MudTableSortLabel></MudTh> }
+            <MudTh>وضعیت</MudTh><MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.ItemCode</MudTd>
+            <MudTd>@context.ItemName</MudTd>
+            <MudTd>@context.Warehouse</MudTd>
+            <MudTd>@if (context.Lot is not null) { <MudLink Href="@($"/traceability?lot={Uri.EscapeDataString(context.Lot)}")">@context.Lot</MudLink> }</MudTd>
+            <MudTd>@context.Expiry.ToShamsi()</MudTd>
+            <MudTd Class="num"><b>@Fmt.N(context.Quantity)</b></MudTd>
+            <MudTd>@context.Uom</MudTd>
+            <MudTd Class="num">@Fmt.N(context.Reserved)</MudTd>
+            @if (_cost) { <MudTd Class="num">@Fmt.Money(context.AverageCost)</MudTd><MudTd Class="num">@Fmt.Money(context.Value)</MudTd> }
+            <MudTd>@if (context.BelowReorder) { <MudChip T="string" Size="Size.Small" Color="Color.Error">زیر نقطه سفارش</MudChip> } else if (context.Quantity < 0) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">منفی</MudChip> }</MudTd>
+            <MudTd>@if (User.HasPermission(Permissions.Inventory.Post)) { <MudIconButton Icon="@Icons.Material.Filled.SyncAlt" Size="Size.Small" OnClick="() => PostAsync(context.ItemId)" Title="تراکنش" /> }</MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<StockBalanceDto> _items = [];
+    private string? _search, _scan;
+    private bool _onlyLow, _loading, _cost;
+    private ItemScanDto? _scanResult;
+
+    private IEnumerable<StockBalanceDto> Filtered => _items.Where(i =>
+        (string.IsNullOrWhiteSpace(_search) || i.ItemName.Contains(_search) || i.ItemCode.Contains(_search, StringComparison.OrdinalIgnoreCase) || i.Warehouse.Contains(_search) || (i.Lot ?? "").Contains(_search))
+        && (!_onlyLow || i.BelowReorder));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cost = User.HasPermission(Permissions.Inventory.ViewCost);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _items = await Inventory.GetStockAsync(null);
+        _loading = false;
+    }
+
+    private async Task OnScanKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter" || string.IsNullOrWhiteSpace(_scan)) return;
+        _scanResult = await Inventory.ScanAsync(_scan);
+        if (_scanResult is null) Snackbar.Add("کالا یا بچ با این کد یافت نشد.", MudSeverity.Warning);
+        _scan = "";
+    }
+
+    private async Task PostAsync(Guid? itemId)
+    {
+        var p = new DialogParameters<InventoryPostDialog> { { x => x.ItemId, itemId } };
+        var dlg = await Dialogs.ShowAsync<InventoryPostDialog>("تراکنش انبار", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false }) await LoadAsync();
+    }
+}

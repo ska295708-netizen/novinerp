@@ -37,6 +37,8 @@ public sealed class OeeService(IAppDbContext db)
             .ToListAsync(ct);
 
         var plannedBase = PlannedMinutes(shifts, from, to);
+        // تولید در روز تعطیل (اضافه‌کاری): زمان شیفت‌ها به عنوان زمان برنامه‌ریزی‌شده منظور می‌شود
+        var overtimeBase = PlannedMinutes(shifts, from, to, includeHolidays: true);
         var result = new Dictionary<Guid, OeeDto>();
         foreach (var m in machines)
         {
@@ -50,7 +52,8 @@ public sealed class OeeService(IAppDbContext db)
             var plannedStops = dts.Where(d => d.Reason?.IsPlanned == true).Sum(Overlap);
             var unplanned = dts.Where(d => d.Reason?.IsPlanned != true).Sum(Overlap);
 
-            var planned = Math.Max(0, plannedBase - plannedStops);
+            var hasOutput = reports.Any(r => r.MachineId == m.Id);
+            var planned = Math.Max(0, (plannedBase <= 0 && hasOutput ? overtimeBase : plannedBase) - plannedStops);
             var run = Math.Max(0, planned - unplanned);
             var good = (double)reports.Where(r => r.MachineId == m.Id).Sum(r => r.GoodQty);
             var scrap = (double)reports.Where(r => r.MachineId == m.Id).Sum(r => r.ScrapQty);
@@ -72,7 +75,7 @@ public sealed class OeeService(IAppDbContext db)
     private static double Round(double v) => Math.Round(v * 100, 1);
 
     /// <summary>دقایق برنامه‌ریزی‌شده تولید در بازه بر اساس شیفت‌های فعال (به وقت محلی).</summary>
-    public static double PlannedMinutes(IReadOnlyList<Shift> shifts, DateTime fromUtc, DateTime toUtc)
+    public static double PlannedMinutes(IReadOnlyList<Shift> shifts, DateTime fromUtc, DateTime toUtc, bool includeHolidays = false)
     {
         if (toUtc <= fromUtc) return 0;
         if (shifts.Count == 0) return (toUtc - fromUtc).TotalMinutes;
@@ -82,7 +85,7 @@ public sealed class OeeService(IAppDbContext db)
         double total = 0;
         for (var day = from.Date.AddDays(-1); day <= to.Date; day = day.AddDays(1))
         {
-            if (day.DayOfWeek == DayOfWeek.Friday) continue; // تعطیل رسمی هفتگی
+            if (day.DayOfWeek == DayOfWeek.Friday && !includeHolidays) continue; // تعطیل رسمی هفتگی
             foreach (var s in shifts)
             {
                 var start = day + s.StartTime.ToTimeSpan();

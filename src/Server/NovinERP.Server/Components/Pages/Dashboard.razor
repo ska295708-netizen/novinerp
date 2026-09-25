@@ -1,0 +1,223 @@
+@page "/"
+@attribute [Authorize(Policy = Permissions.Dashboard.View)]
+@implements IDisposable
+@inject NovinERP.Application.Dashboard.DashboardService DashboardSvc
+@inject NovinERP.Application.Production.OeeService OeeSvc
+@inject LiveEventBus Bus
+
+<PageTitle>داشبورد | نوین ERP</PageTitle>
+
+<PageHeader Title="داشبورد مدیریتی کارخانه" Icon="@Icons.Material.Filled.SpaceDashboard"
+            Subtitle="@($"وضعیت لحظه‌ای تولید — آخرین به‌روزرسانی {Fmt.Time(_updated)}")">
+    <Actions>
+        <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Sensors">داده زنده</MudChip>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">بازخوانی</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Tv" Href="/andon">حالت اندون</MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_data is null)
+{
+    <MudGrid>
+        @for (var i = 0; i < 8; i++)
+        {
+            <MudItem xs="6" md="3"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="110px" Class="rounded-lg" /></MudItem>
+        }
+    </MudGrid>
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var k in _data.Kpis)
+        {
+            <MudItem xs="6" sm="4" md="3" lg="3" xl="2"><KpiCard Kpi="k" /></MudItem>
+        }
+
+        <MudItem xs="12" md="5" lg="4">
+            <MudPaper Class="card pa-4" Style="height:100%">
+                <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.Speed" Color="Color.Primary" /> اثربخشی کلی تجهیزات (OEE) امروز</div>
+                <MudGrid Spacing="0">
+                    <MudItem xs="12"><Gauge Value="_data.PlantOee.Oee" Label="OEE کل" Height="230" /></MudItem>
+                    <MudItem xs="4"><Gauge Value="_data.PlantOee.Availability" Label="دسترسی" Height="150" Color="#0284c7" /></MudItem>
+                    <MudItem xs="4"><Gauge Value="_data.PlantOee.Performance" Label="عملکرد" Height="150" Color="#7c3aed" /></MudItem>
+                    <MudItem xs="4"><Gauge Value="_data.PlantOee.Quality" Label="کیفیت" Height="150" Color="#16a34a" /></MudItem>
+                </MudGrid>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7" lg="8">
+            <MudPaper Class="card pa-4" Style="height:100%">
+                <div class="d-flex justify-space-between align-center">
+                    <div class="card-title"><MudIcon Icon="@Icons.Material.Filled.StackedBarChart" Color="Color.Primary" /> روند تولید ۱۴ روز اخیر</div>
+                    <MudToggleGroup T="string" @bind-Value="_trendMode" Size="Size.Small" Color="Color.Primary" Dense="true">
+                        <MudToggleItem Value="@("prod")" Text="تولید" />
+                        <MudToggleItem Value="@("oee")" Text="OEE" />
+                    </MudToggleGroup>
+                </div>
+                @if (_trendMode == "prod")
+                {
+                    <NChart Series="_prodSeries" Height="330" Stacked="true" />
+                }
+                else
+                {
+                    <NChart Series="_oeeSeries" Height="330" YMin="0" YMax="100" Lines="@([new NLine(85, "هدف جهانی ۸۵٪", "#16a34a")])" />
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <div class="card-title"><MudIcon Icon="@Icons.Material.Filled.PrecisionManufacturing" Color="Color.Primary" /> وضعیت زنده ماشین‌آلات</div>
+                <div class="d-flex gap-3 flex-wrap" style="font-size:.78rem">
+                    @foreach (var g in _data.Machines.GroupBy(m => m.StateTitle))
+                    {
+                        <span><span class="state-dot" style="background:@Fmt.StateHex(g.First().State);color:@Fmt.StateHex(g.First().State)"></span> @g.Key: <b>@g.Count()</b></span>
+                    }
+                </div>
+            </div>
+            <MudGrid Spacing="3">
+                @foreach (var m in _data.Machines)
+                {
+                    <MudItem xs="12" sm="6" md="4" lg="3" xl="2"><MachineCard Machine="m" /></MudItem>
+                }
+            </MudGrid>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="card pa-4">
+                <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.TimerOff" Color="Color.Error" /> پارتوی توقفات (۷ روز) — دقیقه</div>
+                <NChart Series="_downSeries" Height="300" SecondaryAxis="true" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="card pa-4">
+                <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.DeleteSweep" Color="Color.Warning" /> پارتوی ضایعات (۷ روز)</div>
+                <NChart Series="_scrapSeries" Height="300" SecondaryAxis="true" />
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" lg="8">
+            <MudPaper Class="card pa-0">
+                <div class="card-title pa-4 pb-2"><MudIcon Icon="@Icons.Material.Filled.Assignment" Color="Color.Primary" /> دستورات کار فعال</div>
+                <MudTable Items="_data.ActiveWorkOrders" Dense="true" Hover="true" Elevation="0" OnRowClick="@((TableRowClickEventArgs<WorkOrderDto> e) => Nav.NavigateTo($"/work-orders/{e.Item!.Id}"))" RowStyle="cursor:pointer">
+                    <HeaderContent>
+                        <MudTh>شماره</MudTh><MudTh>محصول</MudTh><MudTh>وضعیت</MudTh><MudTh>پیشرفت</MudTh><MudTh>موعد</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><b>@context.Number</b></MudTd>
+                        <MudTd>@context.ItemName</MudTd>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@Fmt.WoColor(context.Status)">@context.StatusTitle</MudChip></MudTd>
+                        <MudTd Style="min-width:180px">
+                            <div class="d-flex align-center gap-2">
+                                <MudProgressLinear Value="@((double)context.ProgressPercent)" Color="@(context.IsLate ? Color.Error : Color.Success)" Rounded="true" Size="Size.Medium" />
+                                <span class="num" style="font-size:.75rem">@Fmt.N(context.GoodQty)/@Fmt.N(context.PlannedQty)</span>
+                            </div>
+                        </MudTd>
+                        <MudTd>@Fmt.Date(context.DueDate) @if (context.IsLate) { <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Error" Size="Size.Small" /> }</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" lg="4">
+            <MudPaper Class="card pa-0" Style="height:100%">
+                <div class="d-flex justify-space-between align-center pa-4 pb-2">
+                    <div class="card-title"><MudIcon Icon="@Icons.Material.Filled.NotificationsActive" Color="Color.Error" /> آلارم‌های فعال</div>
+                    <MudButton Size="Size.Small" Href="/alarms">همه</MudButton>
+                </div>
+                @if (_data.ActiveAlarms.Count == 0)
+                {
+                    <div class="pa-6 d-flex flex-column align-center mud-text-secondary">
+                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Large" />
+                        <span class="mt-2">هیچ آلارم فعالی وجود ندارد</span>
+                    </div>
+                }
+                <MudList T="string" Dense="true">
+                    @foreach (var a in _data.ActiveAlarms)
+                    {
+                        <MudListItem T="string">
+                            <div class="d-flex gap-2 align-start">
+                                <MudIcon Icon="@Icons.Material.Filled.Warning" Color="@Fmt.SeverityColor(a.Severity)" Size="Size.Small" />
+                                <div>
+                                    <div style="font-size:.82rem;font-weight:600">@a.Message</div>
+                                    <div style="font-size:.72rem" class="mud-text-secondary">@a.Machine · @Fmt.DateTime(a.RaisedAt) · @a.SeverityTitle</div>
+                                </div>
+                            </div>
+                        </MudListItem>
+                    }
+                </MudList>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    private DashboardDto? _data;
+    private DateTime _updated = DateTime.UtcNow;
+    private string _trendMode = "prod";
+    private List<NSeries> _prodSeries = [], _oeeSeries = [], _downSeries = [], _scrapSeries = [];
+    private Timer? _timer;
+    private int _pending;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Bus.MachineState += OnLive;
+        Bus.WorkOrderChanged += OnWo;
+        Bus.AlarmRaised += OnAlarm;
+        _timer = new Timer(_ => InvokeAsync(LoadAsync), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+    }
+
+    private async Task LoadAsync()
+    {
+        _data = await DashboardSvc.GetAsync();
+        _updated = DateTime.UtcNow;
+        _prodSeries =
+        [
+            new("تولید سالم", _data.ProductionTrend.Select(p => new NPoint(p.Label, (decimal)p.Value)).ToList(), "bar", "#16a34a"),
+            new("ضایعات", _data.ProductionTrend.Select(p => new NPoint(p.Label, (decimal)(p.Value2 ?? 0))).ToList(), "bar", "#dc2626")
+        ];
+        var oeeTrend = await OeeSvc.DailyTrendAsync(null, 14);
+        _oeeSeries = [new("OEE", oeeTrend.Select(p => new NPoint(p.Label, (decimal)p.Value)).ToList(), "area", "#2563eb")];
+        _downSeries =
+        [
+            new("مدت توقف", _data.DowntimePareto.Select(p => new NPoint(p.Label, (decimal)p.Value)).ToList(), "bar", "#ef4444"),
+            new("درصد تجمعی", _data.DowntimePareto.Select(p => new NPoint(p.Label, (decimal)p.CumulativePercent)).ToList(), "line", "#0f172a")
+        ];
+        _scrapSeries =
+        [
+            new("ضایعات", _data.ScrapPareto.Select(p => new NPoint(p.Label, (decimal)p.Value)).ToList(), "bar", "#f59e0b"),
+            new("درصد تجمعی", _data.ScrapPareto.Select(p => new NPoint(p.Label, (decimal)p.CumulativePercent)).ToList(), "line", "#0f172a")
+        ];
+        Interlocked.Exchange(ref _pending, 0);
+        StateHasChanged();
+    }
+
+    private void OnLive(MachineStateChangedDto s) => InvokeAsync(() =>
+    {
+        if (_data is null) return;
+        var i = _data.Machines.ToList().FindIndex(m => m.Id == s.MachineId);
+        if (i < 0) return;
+        var list = _data.Machines.ToList();
+        list[i] = list[i] with { State = s.State, StateTitle = s.StateTitle, StateSince = s.Since };
+        _data = _data with { Machines = list };
+        StateHasChanged();
+    });
+
+    private void OnWo(WorkOrderChangedDto w) => ScheduleRefresh();
+    private void OnAlarm(AlarmDto a) => ScheduleRefresh();
+
+    private void ScheduleRefresh()
+    {
+        if (Interlocked.Exchange(ref _pending, 1) == 1) return;
+        _ = Task.Delay(1500).ContinueWith(_ => InvokeAsync(LoadAsync));
+    }
+
+    public void Dispose()
+    {
+        Bus.MachineState -= OnLive;
+        Bus.WorkOrderChanged -= OnWo;
+        Bus.AlarmRaised -= OnAlarm;
+        _timer?.Dispose();
+    }
+}

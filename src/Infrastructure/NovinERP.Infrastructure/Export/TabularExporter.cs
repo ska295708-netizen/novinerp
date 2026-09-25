@@ -136,7 +136,9 @@ public sealed class TabularExporter : ITabularExporter
                 row++;
             }
         }
-        ws.Cell(rows.Count + 4 + (summary?.Count ?? 0) + 1, 1).Value = $"تهیه‌شده در نوین ERP — {DateTime.UtcNow.ToShamsiDateTime()}";
+        ws.PageSetup.Footer.Center.AddText($"تهیه‌شده در نوین ERP — {DateTime.UtcNow.ToShamsiDateTime()}");
+        ws.PageSetup.PageOrientation = columns.Count > 6 ? XLPageOrientation.Landscape : XLPageOrientation.Portrait;
+        ws.PageSetup.FitToPages(1, 0);
         ws.Columns(1, colCount).AdjustToContents(2, rows.Count + 2, 8, 60);
 
         using var ms = new MemoryStream();

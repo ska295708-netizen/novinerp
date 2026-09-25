@@ -404,7 +404,7 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
             var dev = new Device
             {
                 Code = "PLC-" + m.Code, Name = "کنترلر " + m.Name, Protocol = DeviceProtocol.Simulator, Endpoint = "sim://" + m.Code.ToLowerInvariant(),
-                Options = $"cycle={m.IdealCycleTimeSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)};scrapRate=0.02;downChance=0.002;perCycle={m.UnitsPerCycle}",
+                Options = $"cycle={m.IdealCycleTimeSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)};scrapRate=0.02;downChance=0.0006;perCycle={m.UnitsPerCycle}",
                 PollingIntervalMs = 1000, MachineId = m.Id, IsEnabled = true, AllowRemoteControl = true, SiteId = site.Id
             };
             var tags = new Dictionary<TagPurpose, DeviceTag>();

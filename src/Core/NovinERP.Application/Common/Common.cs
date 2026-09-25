@@ -99,7 +99,7 @@ public sealed class NumberingService(IAppDbContext db)
             {
                 await db.SaveChangesAsync(ct);
                 var number = seq.LastNumber.ToString().PadLeft(seq.Padding, '0');
-                return seq.IncludeYear ? $"{seq.Prefix}-{seq.CurrentYear % 100:00}{number}" : $"{seq.Prefix}-{number}";
+                return seq.IncludeYear ? $"{seq.Prefix}-{seq.CurrentYear}-{number}" : $"{seq.Prefix}-{number}";
             }
             catch (DbUpdateConcurrencyException ex)
             {

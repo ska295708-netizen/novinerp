@@ -1,0 +1,123 @@
+@page "/maintenance"
+@attribute [Authorize(Policy = Permissions.Maintenance.View)]
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Maintenance.MaintenanceService Maintenance
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>نگهداری و تعمیرات | نوین ERP</PageTitle>
+<PageHeader Title="کارتابل نگهداری و تعمیرات (CMMS)" Icon="@Icons.Material.Filled.Handyman" Subtitle="PM خودکار (زمانی، ساعت کارکرد، سیکل، وضعیت سنسور)، نت پیش‌بینانه از آلارم‌ها، MTBF / MTTR و هزینه">
+    <Actions>
+        @if (User.HasPermission(Permissions.Maintenance.Request))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Add" OnClick="RequestAsync">درخواست تعمیر</MudButton>
+        }
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.EventRepeat" Href="/data/maintenance-plans">برنامه‌های PM</MudButton>
+    </Actions>
+</PageHeader>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" lg="7">
+        <MudPaper Class="card pa-4" Style="height:100%">
+            <div class="card-title mb-2">MTBF و MTTR ماشین‌ها (۳۰ روز)</div>
+            <NChart Series="_kpiSeries" Height="300" />
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" lg="5">
+        <MudPaper Class="card pa-0" Style="height:100%">
+            <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                <thead><tr><th>ماشین</th><th>خرابی</th><th>MTBF (h)</th><th>MTTR (h)</th><th>دسترس‌پذیری</th><th>PM معوق</th></tr></thead>
+                <tbody>
+                    @foreach (var k in _kpis)
+                    {
+                        <tr><td>@k.Machine</td><td class="num">@k.Failures</td><td class="num">@k.MtbfHours</td><td class="num">@k.MttrHours</td><td class="num">@Fmt.Pct(k.Availability)</td><td class="num" style="@(k.OverduePm > 0 ? "color:#dc2626;font-weight:700" : "")">@k.OverduePm</td></tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12">
+        <div class="d-flex gap-3 flex-wrap" style="align-items:flex-start">
+            @foreach (var col in new[] { ("Open", "باز", "#f59e0b"), ("InProgress", "در حال انجام", "#2563eb"), ("Closed", "انجام‌شده (اخیر)", "#16a34a") })
+            {
+                <div style="flex:1;min-width:300px">
+                    <div class="d-flex justify-space-between align-center mb-2 px-1">
+                        <b style="color:@col.Item3">@col.Item2</b>
+                        <MudChip T="string" Size="Size.Small">@_orders.Count(o => o.Status.ToString() == col.Item1)</MudChip>
+                    </div>
+                    @foreach (var o in _orders.Where(o => o.Status.ToString() == col.Item1).Take(col.Item1 == "Closed" ? 8 : 50))
+                    {
+                        <MudPaper Class="card pa-3 mb-2" Style="@($"border-right:4px solid {PriorityColor(o.Priority)}")">
+                            <div class="d-flex justify-space-between">
+                                <b style="font-size:.88rem">@o.Title</b>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@NovinERP.Application.Common.EnumExtensions.Title(o.Type)</MudChip>
+                            </div>
+                            <div class="mud-text-secondary" style="font-size:.75rem">@o.Number · @o.Machine?.Name · @Fmt.DateTime(o.RequestedAt) · @NovinERP.Application.Common.EnumExtensions.Title(o.Priority)</div>
+                            @if (!string.IsNullOrEmpty(o.ProblemDescription)) { <div style="font-size:.8rem" class="mt-1">@o.ProblemDescription</div> }
+                            @if (!string.IsNullOrEmpty(o.Checklist) && o.Status != NovinERP.Domain.Common.CaseStatus.Closed)
+                            {
+                                <details class="mt-1" style="font-size:.78rem"><summary>چک‌لیست</summary><ul>@foreach (var line in o.Checklist.Split('\n')) { <li>@line</li> }</ul></details>
+                            }
+                            @if (User.HasPermission(Permissions.Maintenance.Execute))
+                            {
+                                <div class="d-flex gap-2 mt-2">
+                                    @if (o.Status == NovinERP.Domain.Common.CaseStatus.Open) { <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => ActAsync(o.Id, "start"))">شروع کار</MudButton> }
+                                    @if (o.Status is NovinERP.Domain.Common.CaseStatus.Open or NovinERP.Domain.Common.CaseStatus.InProgress) { <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => CompleteAsync(o.Id))">پایان و ثبت</MudButton> }
+                                </div>
+                            }
+                        </MudPaper>
+                    }
+                </div>
+            }
+        </div>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<MaintenanceKpiDto> _kpis = [];
+    private List<NovinERP.Domain.Maintenance.MaintenanceOrder> _orders = [];
+    private List<NSeries> _kpiSeries = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _kpis = await Maintenance.GetKpisAsync(DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+        _kpiSeries =
+        [
+            new("MTBF (ساعت)", _kpis.Select(k => new NPoint(k.Machine, (decimal)k.MtbfHours)).ToList(), "bar", "#2563eb"),
+            new("MTTR (ساعت)", _kpis.Select(k => new NPoint(k.Machine, (decimal)k.MttrHours)).ToList(), "line", "#dc2626")
+        ];
+        var since = DateTime.UtcNow.AddDays(-14);
+        _orders = await Db.MaintenanceOrders.AsNoTracking().Include(o => o.Machine)
+            .Where(o => o.Status != NovinERP.Domain.Common.CaseStatus.Closed || o.CompletedAt > since)
+            .OrderByDescending(o => o.Priority).ThenByDescending(o => o.RequestedAt).ToListAsync();
+    }
+
+    private async Task ActAsync(Guid id, string action)
+    {
+        try { var r = await Maintenance.ChangeStatusAsync(id, action); Snackbar.Add(r.Message ?? "", MudSeverity.Success); await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task CompleteAsync(Guid id)
+    {
+        var (ok, text) = await ConfirmDialog.ShowAsync(Dialogs, "پایان کار تعمیرات", "شرح اقدام انجام‌شده را وارد کنید:", Color.Success, "ثبت و بستن", askReason: true, reasonRequired: true);
+        if (!ok) return;
+        try { var r = await Maintenance.ChangeStatusAsync(id, "complete", text); Snackbar.Add(r.Message ?? "", MudSeverity.Success); await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task RequestAsync()
+    {
+        var dlg = await Dialogs.ShowAsync<MaintenanceRequestDialog>("درخواست تعمیر", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false }) await LoadAsync();
+    }
+
+    private static string PriorityColor(NovinERP.Domain.Common.Priority p) => p switch
+    {
+        NovinERP.Domain.Common.Priority.Critical => "#b91c1c", NovinERP.Domain.Common.Priority.Urgent => "#dc2626", NovinERP.Domain.Common.Priority.High => "#f59e0b", _ => "#94a3b8"
+    };
+}

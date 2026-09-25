@@ -244,8 +244,7 @@ public sealed class EntityCrudService(IAppDbContext db, EntityRegistry registry,
     {
         var results = new List<ValidationResult>();
         if (!Validator.TryValidateObject(entity, new ValidationContext(entity), results, true))
-            throw new BusinessException(string.Join(" | ", results.Select(r => r.ErrorMessage)
-                .Select(m => d.Fields.Aggregate(m ?? "", (acc, f) => acc.Replace(f.Name, f.Title)))));
+            throw new BusinessException(string.Join(" | ", results.Select(r => Localize(d, r))));
 
         foreach (var f in d.Fields.Where(f => f.Required && f.Kind == "lookup"))
             if (f.Property.GetValue(entity) is Guid g && g == Guid.Empty)
@@ -259,6 +258,19 @@ public sealed class EntityCrudService(IAppDbContext db, EntityRegistry registry,
             if (other is not null && !Equals(d.KeyProperty.GetValue(other), id))
                 throw new BusinessException($"{d.Fields.First(f => f.Name == d.UniqueProperty.Name).Title} «{unique}» تکراری است.");
         }
+    }
+
+    private static string Localize(EntityDescriptor d, ValidationResult r)
+    {
+        var field = r.MemberNames.Select(d.Field).FirstOrDefault(f => f is not null);
+        var title = field?.Title ?? r.MemberNames.FirstOrDefault() ?? "";
+        var msg = r.ErrorMessage ?? "";
+        if (msg.Contains("required", StringComparison.OrdinalIgnoreCase)) return $"فیلد «{title}» الزامی است.";
+        if (msg.Contains("maximum length", StringComparison.OrdinalIgnoreCase)) return $"طول فیلد «{title}» بیش از حد مجاز است ({field?.MaxLength}).";
+        if (msg.Contains("e-mail", StringComparison.OrdinalIgnoreCase)) return $"«{title}» یک ایمیل معتبر نیست.";
+        if (msg.Contains("URL", StringComparison.OrdinalIgnoreCase)) return $"«{title}» یک آدرس اینترنتی معتبر نیست.";
+        if (msg.Contains("between", StringComparison.OrdinalIgnoreCase)) return $"مقدار «{title}» خارج از محدوده مجاز است.";
+        return d.Fields.Aggregate(msg, (acc, f) => acc.Replace(f.Name, f.Title));
     }
 
     // ------------------------------------------------------------------ Expression helpers

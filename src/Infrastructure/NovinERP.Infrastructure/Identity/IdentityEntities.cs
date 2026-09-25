@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace NovinERP.Infrastructure.Identity;
 
@@ -52,4 +54,17 @@ public class RefreshToken
 
     [MaxLength(64)]
     public string? IpAddress { get; set; }
+}
+
+/// <summary>افزودن نام کامل و سایت به کوکی ورود.</summary>
+public sealed class AppClaimsPrincipalFactory(UserManager<AppUser> users, RoleManager<AppRole> roles, IOptions<IdentityOptions> options)
+    : UserClaimsPrincipalFactory<AppUser, AppRole>(users, roles, options)
+{
+    protected override async Task<ClaimsIdentity> GenerateClaimsAsync(AppUser user)
+    {
+        var identity = await base.GenerateClaimsAsync(user);
+        identity.AddClaim(new Claim("full_name", user.FullName));
+        if (user.SiteId.HasValue) identity.AddClaim(new Claim("site", user.SiteId.Value.ToString()));
+        return identity;
+    }
 }

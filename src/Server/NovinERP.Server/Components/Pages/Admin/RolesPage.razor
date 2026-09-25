@@ -1,0 +1,113 @@
+@page "/admin/roles"
+@attribute [Authorize(Policy = Permissions.Administration.Roles)]
+@inject NovinERP.Infrastructure.Identity.UserAdminService Admin
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>نقش‌ها و مجوزها | نوین ERP</PageTitle>
+<PageHeader Title="نقش‌ها و ماتریس مجوزها" Icon="@Icons.Material.Filled.Security" Subtitle="کنترل دسترسی نقش‌محور (RBAC) با مجوزهای ریزدانه برای هر ماژول و عملیات">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="NewRole">نقش جدید</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="_role is null">ذخیره تغییرات</MudButton>
+    </Actions>
+</PageHeader>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="3">
+        <MudPaper Class="card pa-2">
+            <MudList T="string" Dense="true">
+                @foreach (var r in _roles)
+                {
+                    <MudListItem T="string" OnClick="() => Select(r)" Class="@(r.Id == _role?.Id ? "mud-selected-item" : "")" Icon="@Icons.Material.Filled.Shield">
+                        <div class="d-flex justify-space-between"><span>@r.Name</span><MudChip T="string" Size="Size.Small">@r.UserCount کاربر</MudChip></div>
+                    </MudListItem>
+                }
+            </MudList>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="9">
+        @if (_role is not null)
+        {
+            <MudPaper Class="card pa-4">
+                <div class="d-flex gap-3 mb-3 flex-wrap">
+                    <MudTextField T="string" @bind-Value="_name" Label="نام نقش" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField T="string" @bind-Value="_desc" Label="توضیحات" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:320px" />
+                    <MudCheckBox T="bool" Value="_selected.Contains(Permissions.All)" ValueChanged="v => Toggle(Permissions.All, v)" Color="Color.Error" Label="دسترسی کامل (*)" />
+                </div>
+                <MudGrid Spacing="2">
+                    @foreach (var g in Permissions.GetAll().GroupBy(p => p.Module))
+                    {
+                        <MudItem xs="12" sm="6" lg="4">
+                            <MudPaper Outlined="true" Class="pa-3" Style="height:100%">
+                                <div class="d-flex justify-space-between align-center">
+                                    <b>@g.Key</b>
+                                    <MudButton Size="Size.Small" OnClick="() => ToggleGroup(g.Select(p => p.Value).ToList())">همه</MudButton>
+                                </div>
+                                @foreach (var p in g)
+                                {
+                                    <MudCheckBox T="bool" Value="@Has(p.Value)" ValueChanged="v => Toggle(p.Value, v)" Label="@p.Title" Dense="true" Color="Color.Primary" Disabled="_selected.Contains(Permissions.All)" />
+                                }
+                            </MudPaper>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<RoleDto> _roles = [];
+    private RoleDto? _role;
+    private HashSet<string> _selected = [];
+    private string? _name, _desc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _roles = await Admin.ListRolesAsync();
+        if (_roles.Count > 0) Select(_roles[0]);
+    }
+
+    private void Select(RoleDto r)
+    {
+        _role = r;
+        _name = r.Name;
+        _desc = r.Description;
+        _selected = r.Permissions.ToHashSet();
+    }
+
+    private void NewRole()
+    {
+        _role = new RoleDto(Guid.Empty, "نقش جدید", null, [], 0);
+        _name = _role.Name;
+        _desc = null;
+        _selected = [];
+    }
+
+    private bool Has(string p) => Permissions.Has(_selected, p);
+
+    private void Toggle(string p, bool on)
+    {
+        if (on) _selected.Add(p); else _selected.Remove(p);
+        // حذف الگوهای wildcard که با انتخاب دستی ناسازگارند
+        if (!on) _selected.RemoveWhere(s => s.EndsWith(".*") && p.StartsWith(s[..^1]));
+    }
+
+    private void ToggleGroup(List<string> perms)
+    {
+        var all = perms.All(Has);
+        foreach (var p in perms) Toggle(p, !all);
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var r = await Admin.SaveRoleAsync(new SaveRoleRequest(_role!.Id == Guid.Empty ? null : _role.Id, _name ?? "", _desc, _selected.ToList()));
+            Snackbar.Add(r.Message ?? "ذخیره شد", MudSeverity.Success);
+            _roles = await Admin.ListRolesAsync();
+            Select(_roles.First(x => x.Id == r.Id));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

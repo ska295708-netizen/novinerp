@@ -1,0 +1,74 @@
+@page "/admin/settings"
+@attribute [Authorize(Policy = Permissions.Administration.Settings)]
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject NovinERP.Infrastructure.Jobs.BackupService Backup
+@inject Microsoft.Extensions.Options.IOptions<NovinERP.Infrastructure.DatabaseOptions> DbOptions
+@inject ISnackbar Snackbar
+
+<PageTitle>تنظیمات سیستم | نوین ERP</PageTitle>
+<PageHeader Title="تنظیمات، پشتیبان‌گیری و اطلاعات سیستم" Icon="@Icons.Material.Filled.Settings" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="4">
+        <MudPaper Class="card pa-4">
+            <div class="card-title mb-2">اطلاعات سیستم</div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <tbody>
+                    <tr><td>نسخه</td><td>1.0.0</td></tr>
+                    <tr><td>پایگاه داده</td><td>@DbOptions.Value.Provider</td></tr>
+                    <tr><td>زمان اجرا</td><td>@PersianDate.Humanize(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime)</td></tr>
+                    <tr><td>حافظه</td><td>@(GC.GetTotalMemory(false) / 1024 / 1024) MB</td></tr>
+                    <tr><td>دستگاه‌های فعال</td><td>@_devices</td></tr>
+                    <tr><td>نمونه‌های Historian</td><td class="num">@_samples.ToString("#,0")</td></tr>
+                    <tr><td>رکوردهای ممیزی</td><td class="num">@_audits.ToString("#,0")</td></tr>
+                    <tr><td>.NET</td><td>@Environment.Version</td></tr>
+                </tbody>
+            </MudSimpleTable>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Backup" Class="mt-3" FullWidth="true" OnClick="BackupAsync" Disabled="_busy">تهیه نسخه پشتیبان اکنون</MudButton>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="8">
+        <MudPaper Class="card pa-4">
+            <div class="card-title mb-2">پارامترهای سیستم</div>
+            @foreach (var s in _settings)
+            {
+                <div class="d-flex gap-2 align-center mb-2">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@s.Group</MudChip>
+                    <div style="min-width:280px" class="ltr">@s.Key</div>
+                    <MudTextField T="string" @bind-Value="s.Value" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </div>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" StartIcon="@Icons.Material.Filled.Save">ذخیره</MudButton>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<NovinERP.Domain.Platform.AppSetting> _settings = [];
+    private int _devices;
+    private long _samples, _audits;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _settings = await Db.AppSettings.OrderBy(s => s.Group).ThenBy(s => s.Key).ToListAsync();
+        _devices = await Db.Devices.CountAsync(d => d.IsEnabled);
+        _samples = await Db.TagSamples.LongCountAsync();
+        _audits = await Db.AuditLogs.LongCountAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        await Db.SaveChangesAsync();
+        Snackbar.Add("تنظیمات ذخیره شد.", MudSeverity.Success);
+    }
+
+    private async Task BackupAsync()
+    {
+        _busy = true;
+        try { Snackbar.Add("پشتیبان تهیه شد: " + await Backup.BackupAsync(), MudSeverity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,114 @@
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+
+<div class="nav-wrap">
+    <MudNavMenu Bordered="false" Rounded="true" Margin="Margin.Dense" Color="Color.Primary" Class="pa-2">
+        <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.SpaceDashboard">داشبورد مدیریتی</MudNavLink>
+        <MudNavLink Href="/andon" Icon="@Icons.Material.Filled.Tv">تابلوی اندون سالن</MudNavLink>
+
+        @if (Can(Permissions.Production.View))
+        {
+            <MudNavGroup Title="تولید (MES)" Icon="@Icons.Material.Filled.PrecisionManufacturing" Expanded="true">
+                <MudNavLink Href="/work-orders" Icon="@Icons.Material.Filled.Assignment">دستورات کار</MudNavLink>
+                <MudNavLink Href="/terminal" Icon="@Icons.Material.Filled.TouchApp">ترمینال اپراتور</MudNavLink>
+                <MudNavLink Href="/machines" Icon="@Icons.Material.Filled.Monitor">پایش زنده ماشین‌ها</MudNavLink>
+                <MudNavLink Href="/data/downtime-events" Icon="@Icons.Material.Filled.TimerOff">توقفات</MudNavLink>
+                <MudNavLink Href="/data/production-reports" Icon="@Icons.Material.Filled.FactCheck">گزارش‌های کارکرد</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Planning.View))
+        {
+            <MudNavGroup Title="برنامه‌ریزی (MRP/APS)" Icon="@Icons.Material.Filled.CalendarMonth">
+                <MudNavLink Href="/planning/mrp" Icon="@Icons.Material.Filled.Calculate">برنامه‌ریزی مواد (MRP)</MudNavLink>
+                <MudNavLink Href="/planning/schedule" Icon="@Icons.Material.Filled.ViewTimeline">زمان‌بندی و گانت</MudNavLink>
+                <MudNavLink Href="/data/sales-orders" Icon="@Icons.Material.Filled.ShoppingCart">سفارش‌های فروش</MudNavLink>
+                <MudNavLink Href="/data/forecasts" Icon="@Icons.Material.Filled.Insights">پیش‌بینی تقاضا</MudNavLink>
+                <MudNavLink Href="/data/purchase-requests" Icon="@Icons.Material.Filled.RequestQuote">درخواست‌های خرید</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Inventory.View))
+        {
+            <MudNavGroup Title="انبار و ردیابی" Icon="@Icons.Material.Filled.Warehouse">
+                <MudNavLink Href="/inventory" Icon="@Icons.Material.Filled.Inventory">موجودی و تراکنش</MudNavLink>
+                <MudNavLink Href="/traceability" Icon="@Icons.Material.Filled.AccountTree">ردیابی بچ (Genealogy)</MudNavLink>
+                <MudNavLink Href="/data/inventory-transactions" Icon="@Icons.Material.Filled.SyncAlt">کاردکس تراکنش‌ها</MudNavLink>
+                <MudNavLink Href="/data/lots" Icon="@Icons.Material.Filled.QrCode2">بچ‌ها</MudNavLink>
+                <MudNavLink Href="/data/purchase-orders" Icon="@Icons.Material.Filled.ReceiptLong">سفارش‌های خرید</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Quality.View))
+        {
+            <MudNavGroup Title="کیفیت (QMS)" Icon="@Icons.Material.Filled.Verified">
+                <MudNavLink Href="/quality/spc" Icon="@Icons.Material.Filled.ShowChart">کنترل آماری (SPC)</MudNavLink>
+                <MudNavLink Href="/quality/inspect" Icon="@Icons.Material.Filled.Rule">ثبت بازرسی</MudNavLink>
+                <MudNavLink Href="/data/ncrs" Icon="@Icons.Material.Filled.ReportProblem">عدم انطباق (NCR)</MudNavLink>
+                <MudNavLink Href="/data/capas" Icon="@Icons.Material.Filled.Healing">اقدامات اصلاحی (CAPA)</MudNavLink>
+                <MudNavLink Href="/data/inspection-plans" Icon="@Icons.Material.Filled.Checklist">طرح‌های کنترل</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Maintenance.View))
+        {
+            <MudNavGroup Title="نگهداری و تعمیرات" Icon="@Icons.Material.Filled.Build">
+                <MudNavLink Href="/maintenance" Icon="@Icons.Material.Filled.Handyman">کارتابل نت</MudNavLink>
+                <MudNavLink Href="/data/maintenance-plans" Icon="@Icons.Material.Filled.EventRepeat">برنامه‌های PM</MudNavLink>
+                <MudNavLink Href="/data/tools" Icon="@Icons.Material.Filled.Construction">ابزار و قالب</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.IIoT.View))
+        {
+            <MudNavGroup Title="اینترنت اشیای صنعتی" Icon="@Icons.Material.Filled.Sensors">
+                <MudNavLink Href="/iiot/devices" Icon="@Icons.Material.Filled.Router">دستگاه‌ها و سنسورها</MudNavLink>
+                <MudNavLink Href="/alarms" Icon="@Icons.Material.Filled.Warning">مدیریت آلارم</MudNavLink>
+                <MudNavLink Href="/data/alarm-rules" Icon="@Icons.Material.Filled.NotificationImportant">قوانین آلارم</MudNavLink>
+                <MudNavLink Href="/data/tags" Icon="@Icons.Material.Filled.Sell">تگ‌ها</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.RemoteControl.View))
+        {
+            <MudNavGroup Title="کنترل از راه دور" Icon="@Icons.Material.Filled.SettingsRemote">
+                <MudNavLink Href="/remote" Icon="@Icons.Material.Filled.Gamepad">پنل کنترل تجهیزات</MudNavLink>
+                <MudNavLink Href="/data/remote-commands" Icon="@Icons.Material.Filled.Tune">تعریف فرمان‌ها</MudNavLink>
+                <MudNavLink Href="/data/recipes" Icon="@Icons.Material.Filled.MenuBook">دستورالعمل‌ها (Recipe)</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Reports.View))
+        {
+            <MudNavLink Href="/reports" Icon="@Icons.Material.Filled.Assessment">مرکز گزارش‌ها</MudNavLink>
+        }
+        @if (Can(Permissions.MasterData.View))
+        {
+            <MudNavGroup Title="اطلاعات پایه" Icon="@Icons.Material.Filled.Storage">
+                <MudNavLink Href="/data" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Apps">همه اطلاعات پایه</MudNavLink>
+                <MudNavLink Href="/data/items" Icon="@Icons.Material.Filled.Inventory2">کالا و محصول</MudNavLink>
+                <MudNavLink Href="/data/boms" Icon="@Icons.Material.Filled.AccountTree">فهرست مواد (BOM)</MudNavLink>
+                <MudNavLink Href="/data/routings" Icon="@Icons.Material.Filled.Route">مسیرهای تولید</MudNavLink>
+                <MudNavLink Href="/data/work-centers" Icon="@Icons.Material.Filled.Factory">مراکز کاری</MudNavLink>
+                <MudNavLink Href="/data/machines" Icon="@Icons.Material.Filled.SettingsSuggest">ماشین‌آلات</MudNavLink>
+                <MudNavLink Href="/data/employees" Icon="@Icons.Material.Filled.Badge">پرسنل</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Integration.View) || Can(Permissions.Integration.Import))
+        {
+            <MudNavGroup Title="یکپارچه‌سازی" Icon="@Icons.Material.Filled.Hub">
+                <MudNavLink Href="/data-center" Icon="@Icons.Material.Filled.ImportExport">ورود و خروج داده</MudNavLink>
+                <MudNavLink Href="/admin/integration" Icon="@Icons.Material.Filled.Webhook">API، وب‌هوک و لاگ</MudNavLink>
+                <MudNavLink Href="/api-docs" Target="_blank" Icon="@Icons.Material.Filled.Api">مستندات API</MudNavLink>
+            </MudNavGroup>
+        }
+        @if (Can(Permissions.Administration.Users) || Can(Permissions.Administration.Audit) || Can(Permissions.Administration.Settings))
+        {
+            <MudNavGroup Title="مدیریت سیستم" Icon="@Icons.Material.Filled.AdminPanelSettings">
+                <MudNavLink Href="/admin/users" Icon="@Icons.Material.Filled.People">کاربران</MudNavLink>
+                <MudNavLink Href="/admin/roles" Icon="@Icons.Material.Filled.Security">نقش‌ها و مجوزها</MudNavLink>
+                <MudNavLink Href="/data/audit-logs" Icon="@Icons.Material.Filled.Policy">گزارش ممیزی</MudNavLink>
+                <MudNavLink Href="/admin/settings" Icon="@Icons.Material.Filled.Settings">تنظیمات و پشتیبان</MudNavLink>
+            </MudNavGroup>
+        }
+    </MudNavMenu>
+    <div class="nav-footer">
+        <span>نوین ERP نسخه ۱.۰</span>
+    </div>
+</div>
+
+@code {
+    private bool Can(string p) => User.HasPermission(p);
+}

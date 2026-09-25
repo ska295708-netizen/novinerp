@@ -1,0 +1,169 @@
+@page "/reports"
+@attribute [Authorize(Policy = Permissions.Reports.View)]
+@inject NovinERP.Application.Reports.ReportService Reports
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>مرکز گزارش‌ها | نوین ERP</PageTitle>
+<PageHeader Title="مرکز گزارش‌ها و تحلیل" Icon="@Icons.Material.Filled.Assessment" Subtitle="گزارش‌های حرفه‌ای تولید، کیفیت، نت، انبار، انرژی و مالی با نمودار و خروجی Excel، PDF، CSV، JSON، XML" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="3">
+        <MudPaper Class="card pa-2" Style="max-height:calc(100vh - 200px);overflow:auto">
+            <MudTextField T="string" @bind-Value="_filter" Placeholder="جست‌وجوی گزارش" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="ma-2" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+            @foreach (var g in _defs.Where(d => string.IsNullOrWhiteSpace(_filter) || d.Title.Contains(_filter)).GroupBy(d => d.Category))
+            {
+                <MudText Typo="Typo.overline" Class="px-3 pt-2 d-block">@g.Key</MudText>
+                <MudList T="string" Dense="true">
+                    @foreach (var d in g)
+                    {
+                        <MudListItem T="string" OnClick="() => Select(d)" Icon="@IconMap.For(d.Icon)" Class="@(d.Key == _def?.Key ? "mud-selected-item" : "")">@d.Title</MudListItem>
+                    }
+                </MudList>
+            }
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="9">
+        @if (_def is null)
+        {
+            <MudPaper Class="card pa-8 mud-text-secondary">یک گزارش را از فهرست انتخاب کنید.</MudPaper>
+        }
+        else
+        {
+            <MudPaper Class="card pa-4 mb-3">
+                <div class="card-title">@_def.Title</div>
+                @if (_def.Description is not null) { <div class="mud-text-secondary mb-2" style="font-size:.85rem">@_def.Description</div> }
+                <div class="d-flex flex-wrap gap-3 align-center mt-2">
+                    @foreach (var p in _def.Parameters)
+                    {
+                        @if (p.Type == "date")
+                        {
+                            <MudDatePicker Date="GetDate(p.Name)" DateChanged="d => SetDate(p.Name, d)" Label="@p.Title" Culture="AppTheme.Persian" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:180px" Clearable="true" />
+                        }
+                        else if (p.Type.StartsWith("lookup:"))
+                        {
+                            <div style="min-width:240px"><LookupField Route="@p.Type[7..]" Label="@p.Title" Value="GetGuid(p.Name)" ValueChanged="g => _params[p.Name] = g?.ToString()" /></div>
+                        }
+                        else
+                        {
+                            <MudTextField T="string" Value="@_params.GetValueOrDefault(p.Name)" ValueChanged="v => _params[p.Name] = v" Label="@p.Title" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:160px" />
+                        }
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="RunAsync" Disabled="_busy">اجرای گزارش</MudButton>
+                    @if (_result is not null && User.HasPermission(Permissions.Reports.Export))
+                    {
+                        <MudMenu Label="خروجی" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" Color="Color.Success">
+                            <MudMenuItem OnClick="@(() => ExportAsync("xlsx"))">Excel (xlsx)</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => ExportAsync("pdf"))">PDF</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => ExportAsync("csv"))">CSV</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => ExportAsync("json"))">JSON</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => ExportAsync("xml"))">XML</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => ExportAsync("html"))">HTML (چاپ)</MudMenuItem>
+                        </MudMenu>
+                    }
+                </div>
+            </MudPaper>
+            @if (_busy) { <MudProgressLinear Indeterminate="true" /> }
+            @if (_result is not null)
+            {
+                @if (_result.Summary is { Count: > 0 })
+                {
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        @foreach (var (k, v) in _result.Summary) { <div class="kpi" style="min-width:170px;height:auto"><div class="kpi-title">@k</div><div class="kpi-value" style="font-size:1.3rem">@v</div></div> }
+                    </div>
+                }
+                @if (_chart.Count > 0)
+                {
+                    <MudPaper Class="card pa-4 mb-3"><NChart Series="_chart" Height="340" SecondaryAxis="@(_result.ChartType == "pareto")" /></MudPaper>
+                }
+                <MudPaper Class="card">
+                    <MudTable Items="_result.Rows" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="480px" Striped="true">
+                        <HeaderContent>@foreach (var c in _result.Columns) { <MudTh>@c.Title</MudTh> }</HeaderContent>
+                        <RowTemplate>@foreach (var c in _result.Columns) { <MudTd Class="@(c.Type is "number" or "money" or "percent" ? "num" : "")">@NovinERP.Infrastructure.Export.TabularExporter.FormatCell(context.GetValueOrDefault(c.Key), c)</MudTd> }</RowTemplate>
+                        <NoRecordsContent><div class="pa-4">داده‌ای یافت نشد.</div></NoRecordsContent>
+                    </MudTable>
+                    <div class="pa-2 mud-text-secondary" style="font-size:.75rem">@_result.Rows.Count ردیف — تهیه‌شده در @Fmt.DateTime(_result.GeneratedAt)</div>
+                </MudPaper>
+            }
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private IReadOnlyList<ReportDefinitionDto> _defs = [];
+    private ReportDefinitionDto? _def;
+    private ReportResultDto? _result;
+    private Dictionary<string, string?> _params = [];
+    private List<NSeries> _chart = [];
+    private string? _filter;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        _defs = Reports.List();
+        if (_defs.Count > 0) Select(_defs.FirstOrDefault(d => d.Key == "oee-by-machine") ?? _defs[0]);
+    }
+
+    private void Select(ReportDefinitionDto d)
+    {
+        _def = d;
+        _result = null;
+        _chart = [];
+        _params = d.Parameters.ToDictionary(p => p.Name, p => p.DefaultValue);
+        if (d.Parameters.Any(p => p.Name == "from")) _params["from"] = DateTime.UtcNow.Date.AddDays(-14).ToString("O");
+        if (d.Parameters.Any(p => p.Name == "to")) _params["to"] = DateTime.UtcNow.Date.ToString("O");
+        _ = RunAsync();
+    }
+
+    private DateTime? GetDate(string name) => DateTime.TryParse(_params.GetValueOrDefault(name), null, System.Globalization.DateTimeStyles.RoundtripKind, out var d) ? d : null;
+    private void SetDate(string name, DateTime? d) => _params[name] = d?.Date.ToString("O");
+    private Guid? GetGuid(string name) => Guid.TryParse(_params.GetValueOrDefault(name), out var g) ? g : null;
+
+    private async Task RunAsync()
+    {
+        if (_def is null) return;
+        _busy = true;
+        StateHasChanged();
+        try
+        {
+            _result = await Reports.RunAsync(new ReportRunRequest(_def.Key, _params));
+            BuildChart();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+        finally { _busy = false; StateHasChanged(); }
+    }
+
+    private void BuildChart()
+    {
+        _chart = [];
+        if (_result?.ChartType is null || _result.ChartLabelColumn is null || _result.ChartValueColumns is null || _result.Rows.Count == 0) return;
+        var rows = _result.Rows.Take(40).ToList();
+        string Label(Dictionary<string, object?> r) => r.GetValueOrDefault(_result.ChartLabelColumn)?.ToString() ?? "";
+        decimal? Val(Dictionary<string, object?> r, string k) => r.GetValueOrDefault(k) is { } v && decimal.TryParse(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+        if (_result.ChartType is "pie")
+        {
+            var grouped = rows.GroupBy(Label).Select(g => new NPoint(g.Key, g.Sum(r => Val(r, _result.ChartValueColumns[0]) ?? 0))).ToList();
+            _chart = [new NSeries(_result.Columns.First(c => c.Key == _result.ChartValueColumns[0]).Title, grouped, "donut")];
+            return;
+        }
+        var i = 0;
+        foreach (var col in _result.ChartValueColumns)
+        {
+            var title = _result.Columns.FirstOrDefault(c => c.Key == col)?.Title ?? col;
+            var type = _result.ChartType == "line" ? "line" : _result.ChartType == "pareto" && i > 0 ? "line" : "bar";
+            _chart.Add(new NSeries(title, rows.Select(r => new NPoint(Label(r), Val(r, col))).ToList(), type));
+            i++;
+        }
+    }
+
+    private async Task ExportAsync(string format)
+    {
+        try
+        {
+            var (content, type, name) = await Reports.ExportAsync(new ReportRunRequest(_def!.Key, _params), format);
+            await JS.DownloadAsync(name, content, type);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

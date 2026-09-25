@@ -1,0 +1,97 @@
+@page "/admin/integration"
+@attribute [Authorize(Policy = Permissions.Integration.View)]
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Infrastructure.Identity.ApiKeyService ApiKeys
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>یکپارچه‌سازی | نوین ERP</PageTitle>
+<PageHeader Title="یکپارچه‌سازی با سیستم‌های دیگر" Icon="@Icons.Material.Filled.Hub" Subtitle="REST API با OpenAPI، کلیدهای API، وب‌هوک با امضای HMAC، SignalR بلادرنگ، دریافت داده از گیت‌وی‌ها و لاگ کامل" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudPaper Class="card pa-4" Style="height:100%">
+            <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.Api" Color="Color.Primary" /> نقاط اتصال</div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <tbody>
+                    <tr><td>مستندات تعاملی API</td><td class="ltr"><MudLink Href="/api-docs" Target="_blank">@(Base)api-docs</MudLink></td></tr>
+                    <tr><td>OpenAPI JSON</td><td class="ltr"><MudLink Href="/openapi/v1.json" Target="_blank">@(Base)openapi/v1.json</MudLink></td></tr>
+                    <tr><td>REST API</td><td class="ltr">@(Base)api/v1/...</td></tr>
+                    <tr><td>SignalR بلادرنگ</td><td class="ltr">@(Base.TrimEnd('/'))@LiveHub.Path</td></tr>
+                    <tr><td>دریافت تله‌متری (Push)</td><td class="ltr">POST @(Base)api/v1/iiot/ingest</td></tr>
+                    <tr><td>گزارش مستقیم (Power BI/Excel)</td><td class="ltr">GET @(Base)api/v1/reports/oee-by-machine/export?format=csv</td></tr>
+                    <tr><td>سلامت سرویس</td><td class="ltr"><MudLink Href="/health" Target="_blank">@(Base)health</MudLink></td></tr>
+                </tbody>
+            </MudSimpleTable>
+            <MudText Typo="Typo.caption" Class="mt-3 d-block">احراز هویت: هدر <code>Authorization: Bearer &lt;JWT&gt;</code> یا <code>X-Api-Key: &lt;key&gt;</code></MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="card pa-4" Style="height:100%">
+            <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.Key" Color="Color.Primary" /> ایجاد کلید API برای سیستم خارجی</div>
+            @if (User.HasPermission(Permissions.Integration.Manage))
+            {
+                <MudTextField T="string" @bind-Value="_keyName" Label="نام سیستم (مثلاً ERP مالی، Power BI، SCADA)" Variant="Variant.Outlined" Class="mb-2" />
+                <MudSelect T="string" @bind-SelectedValues="_keyPerms" MultiSelection="true" Label="مجوزها" Variant="Variant.Outlined" Class="mb-2">
+                    @foreach (var p in Permissions.GetAll()) { <MudSelectItem Value="p.Value">@p.Module — @p.Title</MudSelectItem> }
+                </MudSelect>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateKeyAsync" Disabled="@string.IsNullOrWhiteSpace(_keyName)">ایجاد کلید</MudButton>
+                @if (_newKey is not null)
+                {
+                    <MudAlert Severity="MudSeverity.Success" Class="mt-3">کلید (فقط یک‌بار نمایش داده می‌شود): <code class="ltr" style="user-select:all">@_newKey</code></MudAlert>
+                }
+            }
+            <MudSimpleTable Dense="true" Elevation="0" Class="mt-3">
+                <thead><tr><th>نام</th><th>پیشوند</th><th>آخرین استفاده</th><th>وضعیت</th></tr></thead>
+                <tbody>@foreach (var k in _keys) { <tr><td>@k.Name</td><td class="ltr">@k.Prefix…</td><td>@Fmt.DateTime(k.LastUsedAt)</td><td>@(k.IsActive ? "فعال" : "غیرفعال")</td></tr> }</tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12">
+        <MudPaper Class="card pa-4">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <div class="card-title"><MudIcon Icon="@Icons.Material.Filled.Webhook" Color="Color.Primary" /> وب‌هوک‌ها و لاگ یکپارچه‌سازی</div>
+                <div class="d-flex gap-2">
+                    <MudButton Variant="Variant.Outlined" Href="/data/webhooks">مدیریت وب‌هوک‌ها</MudButton>
+                    <MudButton Variant="Variant.Outlined" Href="/data/integration-logs">همه لاگ‌ها</MudButton>
+                </div>
+            </div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <thead><tr><th>زمان</th><th>کانال</th><th>رویداد</th><th>مقصد</th><th>نتیجه</th><th>مدت</th></tr></thead>
+                <tbody>
+                    @foreach (var l in _logs)
+                    {
+                        <tr><td>@Fmt.DateTime(l.Timestamp)</td><td>@l.Channel</td><td>@l.Event</td><td class="ltr" style="font-size:.72rem">@l.Target</td><td>@(l.Success ? "✅" : "❌ " + l.Error)</td><td>@l.DurationMs ms</td></tr>
+                    }
+                    @if (_logs.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">هنوز رویدادی ارسال نشده است. یک وب‌هوک فعال تعریف کنید.</td></tr> }
+                </tbody>
+            </MudSimpleTable>
+            <MudText Typo="Typo.caption" Class="mt-2 d-block">رویدادها: WorkOrderCreated, WorkOrderStatusChanged, ProductionReported, AlarmRaised, InventoryPosted, NcrCreated, MachineDown, MaintenanceCreated — امضای بدنه در هدر X-Novin-Signature (HMAC-SHA256).</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string Base => Nav.BaseUri;
+    private string? _keyName, _newKey;
+    private IEnumerable<string> _keyPerms = [Permissions.Production.View, Permissions.Inventory.View, Permissions.Reports.View];
+    private List<NovinERP.Domain.Platform.ApiKey> _keys = [];
+    private List<NovinERP.Domain.Platform.IntegrationLog> _logs = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _keys = await Db.ApiKeys.AsNoTracking().OrderByDescending(k => k.CreatedAt).ToListAsync();
+        _logs = await Db.IntegrationLogs.AsNoTracking().OrderByDescending(l => l.Id).Take(20).ToListAsync();
+    }
+
+    private async Task CreateKeyAsync()
+    {
+        var (key, _) = await ApiKeys.CreateAsync(_keyName!, string.Join(',', _keyPerms), null);
+        _newKey = key;
+        await LoadAsync();
+    }
+}

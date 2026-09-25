@@ -1,0 +1,103 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using NovinERP.Application.Abstractions;
+using NovinERP.Application.Common;
+using NovinERP.Application.Dashboard;
+using NovinERP.Application.Platform;
+using NovinERP.Contracts;
+using NovinERP.Infrastructure.Identity;
+using NovinERP.Infrastructure.Jobs;
+
+namespace NovinERP.Server.Endpoints;
+
+public static class CoreEndpoints
+{
+    public static RouteGroupBuilder MapAuthEndpoints(this RouteGroupBuilder api)
+    {
+        var g = api.MapGroup("/auth").WithTags("احراز هویت");
+
+        g.MapPost("/login", async ([FromBody] LoginRequest r, UserManager<AppUser> users, SignInManager<AppUser> signIn, TokenService tokens, HttpContext http) =>
+        {
+            var user = await users.FindByNameAsync(r.UserName.Trim());
+            if (user is null || !user.IsActive) return Results.Unauthorized();
+            var check = await signIn.CheckPasswordSignInAsync(user, r.Password, lockoutOnFailure: true);
+            if (check.IsLockedOut) return Results.Problem("حساب کاربری به دلیل تلاش‌های ناموفق موقتاً قفل شده است.", statusCode: 423);
+            if (!check.Succeeded) return Results.Unauthorized();
+            return Results.Ok(await tokens.IssueAsync(user, r.DeviceName, http.Connection.RemoteIpAddress?.ToString()));
+        }).AllowAnonymous().RequireRateLimiting("login").WithSummary("ورود و دریافت توکن JWT");
+
+        g.MapPost("/refresh", async ([FromBody] RefreshRequest r, TokenService tokens, HttpContext http) =>
+            await tokens.RefreshAsync(r.RefreshToken, http.Connection.RemoteIpAddress?.ToString()) is { } res ? Results.Ok(res) : Results.Unauthorized())
+            .AllowAnonymous().WithSummary("تمدید توکن");
+
+        g.MapGet("/me", async (ClaimsPrincipal principal, UserManager<AppUser> users, PermissionService perms) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null) return Results.Unauthorized();
+            return Results.Ok(new UserInfoDto(user.Id, user.UserName!, user.FullName, user.Email, (await users.GetRolesAsync(user)).ToList(),
+                await perms.GetPermissionsAsync(user.Id), user.SiteId));
+        }).RequireAuthorization();
+
+        g.MapPost("/change-password", async ([FromBody] ChangePasswordRequest r, ClaimsPrincipal principal, UserManager<AppUser> users, TokenService tokens) =>
+        {
+            var user = await users.GetUserAsync(principal) ?? throw new ForbiddenException();
+            var res = await users.ChangePasswordAsync(user, r.CurrentPassword, r.NewPassword);
+            if (!res.Succeeded) return Results.Problem(string.Join(" | ", res.Errors.Select(e => e.Description)), statusCode: 400);
+            await tokens.RevokeAllAsync(user.Id);
+            return Results.Ok(OperationResult.Ok("رمز عبور تغییر کرد."));
+        }).RequireAuthorization();
+
+        g.MapPost("/logout", async (ClaimsPrincipal principal, UserManager<AppUser> users, TokenService tokens) =>
+        {
+            if (await users.GetUserAsync(principal) is { } u) await tokens.RevokeAllAsync(u.Id);
+            return Results.Ok();
+        }).RequireAuthorization();
+        return api;
+    }
+
+    public static RouteGroupBuilder MapPlatformEndpoints(this RouteGroupBuilder api)
+    {
+        api.MapGet("/dashboard", (DashboardService s, CancellationToken ct) => s.GetAsync(ct))
+            .RequireAuthorization(Permissions.Dashboard.View).WithTags("داشبورد").WithSummary("داشبورد کامل کارخانه");
+
+        api.MapGet("/machines/status", (MachineMonitorService s, CancellationToken ct) => s.GetStatusesAsync(null, ct))
+            .RequireAuthorization(Permissions.Production.View).WithTags("ماشین‌ها");
+        api.MapGet("/machines/{id:guid}/status", async (Guid id, MachineMonitorService s, CancellationToken ct) =>
+            (await s.GetStatusesAsync(id, ct)).FirstOrDefault() is { } m ? Results.Ok(m) : Results.NotFound())
+            .RequireAuthorization(Permissions.Production.View).WithTags("ماشین‌ها");
+        api.MapGet("/machines/{id:guid}/oee", (Guid id, DateTime? from, DateTime? to, Application.Production.OeeService s, CancellationToken ct) =>
+            s.CalculateAsync(id, from ?? DateTime.UtcNow.Date, to ?? DateTime.UtcNow, ct))
+            .RequireAuthorization(Permissions.Production.View).WithTags("ماشین‌ها");
+        api.MapGet("/oee/trend", (Guid? machineId, int? days, Application.Production.OeeService s, CancellationToken ct) => s.DailyTrendAsync(machineId, days ?? 14, ct))
+            .RequireAuthorization(Permissions.Production.View).WithTags("ماشین‌ها");
+
+        api.MapGet("/search", (string q, SearchService s, CancellationToken ct) => s.SearchAsync(q, ct)).RequireAuthorization().WithTags("عمومی");
+
+        var n = api.MapGroup("/notifications").WithTags("اعلان‌ها").RequireAuthorization();
+        n.MapGet("/", (ClaimsPrincipal p, NotificationService s, CancellationToken ct) =>
+            s.GetForUserAsync(Guid.TryParse(p.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null,
+                p.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList(), 50, ct));
+        n.MapPost("/{id:guid}/read", async (Guid id, NotificationService s, CancellationToken ct) => { await s.MarkReadAsync(id, ct); return Results.Ok(); });
+
+        api.MapGet("/permissions", () => Permissions.GetAll()).RequireAuthorization().WithTags("مدیریت");
+
+        var admin = api.MapGroup("/admin").WithTags("مدیریت");
+        admin.MapGet("/users", (UserAdminService s, CancellationToken ct) => s.ListUsersAsync(ct)).RequireAuthorization(Permissions.Administration.Users);
+        admin.MapPost("/users", ([FromBody] SaveUserRequest r, UserAdminService s, CancellationToken ct) => s.SaveUserAsync(r, ct)).RequireAuthorization(Permissions.Administration.Users);
+        admin.MapGet("/roles", (UserAdminService s, CancellationToken ct) => s.ListRolesAsync(ct)).RequireAuthorization(Permissions.Administration.Roles);
+        admin.MapPost("/roles", ([FromBody] SaveRoleRequest r, UserAdminService s, CancellationToken ct) => s.SaveRoleAsync(r, ct)).RequireAuthorization(Permissions.Administration.Roles);
+        admin.MapDelete("/roles/{id:guid}", async (Guid id, UserAdminService s, CancellationToken ct) => { await s.DeleteRoleAsync(id, ct); return Results.Ok(); })
+            .RequireAuthorization(Permissions.Administration.Roles);
+        admin.MapPost("/backup", async (BackupService s, CancellationToken ct) => Results.Ok(OperationResult.Ok("پشتیبان تهیه شد: " + await s.BackupAsync(ct))))
+            .RequireAuthorization(Permissions.Administration.Backup);
+        admin.MapPost("/api-keys", async ([FromBody] CreateApiKeyRequest r, ApiKeyService s, CancellationToken ct) =>
+        {
+            var (key, entity) = await s.CreateAsync(r.Name, string.Join(',', r.Permissions), r.ExpiresAt, ct);
+            return Results.Ok(new { entity.Id, entity.Name, Key = key, Message = "این کلید فقط یک‌بار نمایش داده می‌شود؛ آن را در جای امن نگهداری کنید." });
+        }).RequireAuthorization(Permissions.Integration.Manage);
+        return api;
+    }
+}
+
+public sealed record CreateApiKeyRequest(string Name, IReadOnlyList<string> Permissions, DateTime? ExpiresAt);

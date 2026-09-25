@@ -1,0 +1,124 @@
+@page "/planning/mrp"
+@attribute [Authorize(Policy = Permissions.Planning.View)]
+@inject NovinERP.Application.Planning.MrpService Mrp
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>برنامه‌ریزی مواد (MRP) | نوین ERP</PageTitle>
+<PageHeader Title="برنامه‌ریزی احتیاجات مواد (MRP II)" Icon="@Icons.Material.Filled.Calculate"
+            Subtitle="محاسبه نیاز خالص با انفجار چندسطحی BOM، موجودی، سفارش‌های باز، پیش‌بینی و موجودی اطمینان — همراه با Pegging">
+    <Actions>
+        <MudNumericField T="int" @bind-Value="_horizon" Label="افق (روز)" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:120px" Min="7" Max="365" />
+        <MudSwitch T="bool" @bind-Value="_forecast" Color="Color.Primary" Label="پیش‌بینی" />
+        <MudSwitch T="bool" @bind-Value="_safety" Color="Color.Primary" Label="موجودی اطمینان" />
+        @if (User.HasPermission(Permissions.Planning.RunMrp))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayCircle" OnClick="RunAsync" Disabled="_busy">اجرای MRP</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.DoneAll" OnClick="FirmAllAsync" Disabled="@(_result is null || _busy)">اجرای همه پیشنهادها</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (_busy) { <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" /> }
+@if (_result is not null)
+{
+    <MudGrid Spacing="3" Class="mb-2">
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">زمان اجرا</div><div class="kpi-value">@Fmt.DateTime(_result.RunAt)</div><div class="kpi-foot">@_result.DurationMs میلی‌ثانیه</div></div></MudItem>
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">پیشنهاد تولید</div><div class="kpi-value" style="color:#2563eb">@_result.Suggestions.Count(s => s.Type == "Produce")</div></div></MudItem>
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">پیشنهاد خرید</div><div class="kpi-value" style="color:#7c3aed">@_result.Suggestions.Count(s => s.Type == "Purchase")</div></div></MudItem>
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">دارای تأخیر</div><div class="kpi-value" style="color:#dc2626">@_result.Suggestions.Count(s => s.IsLate)</div></div></MudItem>
+    </MudGrid>
+    <MudPaper Class="card">
+        <MudTable Items="Filtered" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="calc(100vh - 380px)" GroupBy="_groupDef" GroupHeaderStyle="background:var(--mud-palette-background)">
+            <ToolBarContent>
+                <MudTextField T="string" @bind-Value="_search" Placeholder="جست‌وجوی کالا" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:300px" />
+                <MudSpacer />
+                <MudChipSet T="string" @bind-SelectedValue="_type" SelectionMode="SelectionMode.SingleSelection" CheckMark="true" Color="Color.Primary">
+                    <MudChip Value="@("")" Text="همه" /><MudChip Value="@("Produce")" Text="تولید" /><MudChip Value="@("Purchase")" Text="خرید" />
+                </MudChipSet>
+            </ToolBarContent>
+            <GroupHeaderTemplate><MudTh colspan="10"><b>سطح BOM @context.Key</b> (@context.Items.Count() قلم)</MudTh></GroupHeaderTemplate>
+            <HeaderContent>
+                <MudTh>نوع</MudTh><MudTh>کد</MudTh><MudTh>کالا</MudTh><MudTh>مقدار پیشنهادی</MudTh><MudTh>نیاز ناخالص</MudTh><MudTh>تاریخ صدور</MudTh><MudTh>تاریخ نیاز</MudTh><MudTh>منشأ تقاضا</MudTh><MudTh>وضعیت</MudTh><MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Type == "Produce" ? Color.Primary : Color.Secondary)">@context.TypeTitle</MudChip></MudTd>
+                <MudTd>@context.ItemCode</MudTd>
+                <MudTd>@context.ItemName</MudTd>
+                <MudTd Class="num"><b>@Fmt.N(context.Quantity)</b></MudTd>
+                <MudTd Class="num">@Fmt.N(context.GrossRequirement)</MudTd>
+                <MudTd Style="@(context.IsLate ? "color:#dc2626;font-weight:700" : "")">@Fmt.Date(context.ReleaseDate)</MudTd>
+                <MudTd>@Fmt.Date(context.NeedDate)</MudTd>
+                <MudTd Style="font-size:.75rem">@context.Pegging</MudTd>
+                <MudTd>@(context.IsFirmed ? "✅ اجراشده" : "")</MudTd>
+                <MudTd>
+                    @if (!context.IsFirmed && User.HasPermission(Permissions.Planning.RunMrp))
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success" OnClick="() => FirmAsync(context)">@(context.Type == "Produce" ? "ایجاد دستور کار" : "درخواست خرید")</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+}
+else if (!_busy)
+{
+    <MudPaper Class="card pa-8 d-flex flex-column align-center">
+        <MudIcon Icon="@Icons.Material.Filled.Calculate" Style="font-size:4rem" Color="Color.Primary" />
+        <MudText Typo="Typo.h6" Class="mt-2">هنوز MRP اجرا نشده است</MudText>
+        <MudText Class="mud-text-secondary">دکمه «اجرای MRP» را بزنید تا نیازمندی‌های تولید و خرید محاسبه شود.</MudText>
+    </MudPaper>
+}
+
+@code {
+    private MrpRunResultDto? _result;
+    private int _horizon = 90;
+    private bool _forecast = true, _safety = true, _busy;
+    private string? _search;
+    private string _type = "";
+    private readonly TableGroupDefinition<MrpSuggestionDto> _groupDef = new() { GroupName = "سطح", Indentation = false, Expandable = true, Selector = s => s.BomLevel };
+
+    private IEnumerable<MrpSuggestionDto> Filtered => _result!.Suggestions.Where(s =>
+        (string.IsNullOrWhiteSpace(_search) || s.ItemName.Contains(_search) || s.ItemCode.Contains(_search, StringComparison.OrdinalIgnoreCase)) && (_type == "" || s.Type == _type));
+
+    protected override async Task OnInitializedAsync() => _result = await Mrp.GetLatestAsync();
+
+    private async Task RunAsync()
+    {
+        _busy = true;
+        try
+        {
+            _result = await Mrp.RunAsync(new MrpRunRequest(_horizon, _forecast, _safety));
+            Snackbar.Add($"MRP اجرا شد: {_result.Suggestions.Count} پیشنهاد در {_result.DurationMs} میلی‌ثانیه", MudSeverity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task FirmAsync(MrpSuggestionDto s)
+    {
+        try
+        {
+            var r = await Mrp.FirmAsync(s.Id);
+            Snackbar.Add(r.Message ?? "انجام شد", r.Success ? MudSeverity.Success : MudSeverity.Warning);
+            _result = await Mrp.GetLatestAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task FirmAllAsync()
+    {
+        var (ok, _) = await ConfirmDialog.ShowAsync(Dialogs, "اجرای همه پیشنهادها", "برای همه پیشنهادهای اجرانشده، دستور کار و درخواست خرید ایجاد می‌شود. ادامه می‌دهید؟");
+        if (!ok) return;
+        _busy = true;
+        try
+        {
+            var n = await Mrp.FirmAllAsync(_result!.RunId);
+            Snackbar.Add($"{n} پیشنهاد اجرا شد.", MudSeverity.Success);
+            _result = await Mrp.GetLatestAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,19 @@
+<div class="lot-chip">
+    <MudIcon Icon="@(Node.Supplier is not null ? Icons.Material.Filled.LocalShipping : Node.WorkOrder is not null ? Icons.Material.Filled.PrecisionManufacturing : Icons.Material.Filled.QrCode2)" Color="Color.Primary" Size="Size.Small" />
+    <b>@Node.LotNumber</b>
+    <span>@Node.ItemCode — @Node.ItemName</span>
+    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">مقدار: @Fmt.N(Node.Quantity)</MudChip>
+    @if (Node.WorkOrder is not null) { <MudChip T="string" Size="Size.Small" Color="Color.Info">@Node.WorkOrder</MudChip> }
+    @if (Node.Supplier is not null) { <MudChip T="string" Size="Size.Small" Color="Color.Secondary">@Node.Supplier</MudChip> }
+    @if (Node.ManufactureDate is not null) { <small class="mud-text-secondary">@Node.ManufactureDate.ToShamsi()</small> }
+</div>
+@if (Node.Children.Count > 0)
+{
+    <div class="tree-node">
+        @foreach (var c in Node.Children) { <TraceNode Node="c" /> }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public TraceNodeDto Node { get; set; } = default!;
+}

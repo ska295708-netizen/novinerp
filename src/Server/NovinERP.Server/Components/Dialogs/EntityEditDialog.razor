@@ -1,0 +1,113 @@
+@using NovinERP.Application.Data
+@inject EntityCrudService Crud
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center gap-2"><MudIcon Icon="@IconMap.For(Descriptor.Icon)" Color="Color.Primary" /><MudText Typo="Typo.h6">@(IsNew ? "افزودن" : "ویرایش") @Descriptor.Title</MudText></div>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            @foreach (var f in Descriptor.Fields.Where(f => !f.ReadOnly && f.Name != "Id"))
+            {
+                var field = f;
+                var wide = f.Kind == "string" && (f.MaxLength ?? 0) > 300 || f.Kind == "lookup";
+                <MudItem xs="12" sm="@(wide ? 12 : 6)">
+                    @switch (f.Kind)
+                    {
+                        case "string":
+                            <MudTextField T="string" Value="@(Values.GetValueOrDefault(f.Name) as string)" ValueChanged="v => Values[field.Name] = v" Label="@Title(f)" Variant="Variant.Outlined"
+                                          Lines="@((f.MaxLength ?? 0) > 500 ? 3 : 1)" MaxLength="@(f.MaxLength ?? 4000)" Required="f.Required" Disabled="ReadOnly" />
+                            break;
+                        case "int": case "long":
+                            <MudNumericField T="long?" Value="@AsLong(f.Name)" ValueChanged="v => Values[field.Name] = v" Label="@Title(f)" Variant="Variant.Outlined" Disabled="ReadOnly" />
+                            break;
+                        case "decimal": case "double":
+                            <MudNumericField T="decimal?" Value="@AsDecimal(f.Name)" ValueChanged="v => Values[field.Name] = v" Label="@Title(f)" Variant="Variant.Outlined" Disabled="ReadOnly" Format="0.####" />
+                            break;
+                        case "bool":
+                            <MudSwitch T="bool" Value="@(Values.GetValueOrDefault(f.Name) is true)" ValueChanged="v => Values[field.Name] = v" Label="@f.Title" Color="Color.Primary" Disabled="ReadOnly" />
+                            break;
+                        case "date": case "datetime":
+                            <MudDatePicker Date="@AsDate(f.Name)" DateChanged="d => SetDate(field, d)" Label="@Title(f)" Culture="AppTheme.Persian" Variant="Variant.Outlined" Clearable="true" Disabled="ReadOnly" />
+                            break;
+                        case "time":
+                            <MudTimePicker Time="@AsTime(f.Name)" TimeChanged="t => Values[field.Name] = t.HasValue ? TimeOnly.FromTimeSpan(t.Value) : null" Label="@Title(f)" Variant="Variant.Outlined" Disabled="ReadOnly" />
+                            break;
+                        case "enum":
+                            <MudSelect T="string" Value="@(Values.GetValueOrDefault(f.Name)?.ToString())" ValueChanged="v => Values[field.Name] = v" Label="@Title(f)" Variant="Variant.Outlined" Disabled="ReadOnly">
+                                @foreach (var e in Enum.GetValues(f.EnumType!).Cast<Enum>())
+                                {
+                                    <MudSelectItem Value="@e.ToString()">@NovinERP.Application.Common.EnumExtensions.Title(e)</MudSelectItem>
+                                }
+                            </MudSelect>
+                            break;
+                        case "lookup":
+                            <LookupField Route="@(Registry.RouteOf(f.LookupType!) ?? "")" Label="@Title(f)" Value="@(Values.GetValueOrDefault(f.Name) as Guid?)" ValueChanged="g => Values[field.Name] = g" Required="f.Required" Disabled="ReadOnly" />
+                            break;
+                        default:
+                            <MudTextField T="string" Value="@(Values.GetValueOrDefault(f.Name)?.ToString())" ValueChanged="v => Values[field.Name] = v" Label="@Title(f)" Variant="Variant.Outlined" Disabled="ReadOnly" />
+                            break;
+                    }
+                </MudItem>
+            }
+        </MudGrid>
+        @if (!IsNew)
+        {
+            <MudText Typo="Typo.caption" Class="mt-3 d-block mud-text-secondary">
+                ایجاد: @(Values.GetValueOrDefault("CreatedBy")) @Fmt.DateTime(Values.GetValueOrDefault("CreatedAt") as DateTime?) · آخرین ویرایش: @(Values.GetValueOrDefault("ModifiedBy")) @Fmt.DateTime(Values.GetValueOrDefault("ModifiedAt") as DateTime?)
+            </MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">بستن</MudButton>
+        @if (!ReadOnly)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_busy" StartIcon="@Icons.Material.Filled.Save">ذخیره</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Inject] private EntityRegistry Registry { get; set; } = default!;
+    [Parameter] public EntityDescriptor Descriptor { get; set; } = default!;
+    [Parameter] public Dictionary<string, object?> Values { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    private bool _busy;
+
+    private static string Title(FieldDescriptor f) => f.Required ? f.Title + " *" : f.Title;
+    private long? AsLong(string n) => Values.GetValueOrDefault(n) is { } v ? Convert.ToInt64(v) : null;
+    private decimal? AsDecimal(string n) => Values.GetValueOrDefault(n) is { } v ? Convert.ToDecimal(v) : null;
+    private TimeSpan? AsTime(string n) => Values.GetValueOrDefault(n) is TimeOnly t ? t.ToTimeSpan() : null;
+    private DateTime? AsDate(string n) => Values.GetValueOrDefault(n) switch
+    {
+        DateTime d => PersianDate.ToLocal(d).Date,
+        DateOnly d => d.ToDateTime(TimeOnly.MinValue),
+        _ => null
+    };
+
+    private void SetDate(FieldDescriptor f, DateTime? d)
+    {
+        if (d is null) { Values[f.Name] = null; return; }
+        Values[f.Name] = f.Kind == "date" ? DateOnly.FromDateTime(d.Value) : PersianDate.ToUtc(d.Value.Date.AddHours(8));
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        try
+        {
+            var payload = Descriptor.Fields.Where(f => !f.ReadOnly && Values.ContainsKey(f.Name))
+                .ToDictionary(f => f.Name, f => f.Kind == "int" && Values[f.Name] is long l ? (object?)(int)l : Values[f.Name], StringComparer.OrdinalIgnoreCase);
+            object saved = IsNew
+                ? await Crud.CreateAsync(Descriptor, payload)
+                : await Crud.UpdateAsync(Descriptor, Values["Id"]!.ToString()!, payload);
+            Snackbar.Add("با موفقیت ذخیره شد.", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(saved));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,99 @@
+@page "/login"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Identity
+@using NovinERP.Infrastructure.Identity
+@using System.ComponentModel.DataAnnotations
+@inject SignInManager<AppUser> SignInManager
+@inject UserManager<AppUser> UserManager
+@inject NavigationManager Nav
+@inject IWebHostEnvironment Env
+
+<PageTitle>ورود | نوین ERP</PageTitle>
+
+<div class="login-page">
+    <section class="login-hero">
+        <img src="img/logo.svg" width="72" height="72" alt="" />
+        <h1>نوین ERP</h1>
+        <p>
+            سامانه یکپارچه اتوماسیون تولید در تراز جهانی — از برنامه‌ریزی مواد و زمان‌بندی هوشمند تا اجرای تولید (MES)،
+            کنترل کیفیت آماری، نگهداری پیش‌بینانه، اتصال مستقیم به PLC و سنسورها و کنترل از راه دور تجهیزات.
+        </p>
+        <div class="feature-list">
+            <div>MES و ترمینال اپراتور</div>
+            <div>OEE بلادرنگ</div>
+            <div>MRP II و زمان‌بندی APS</div>
+            <div>SPC و مدیریت کیفیت</div>
+            <div>نت پیشگیرانه و پیش‌بینانه</div>
+            <div>OPC UA، Modbus، MQTT، S7</div>
+            <div>کنترل از راه دور ایمن</div>
+            <div>ردیابی کامل بچ</div>
+            <div>وب، دسکتاپ و اندروید</div>
+            <div>API باز و وب‌هوک</div>
+        </div>
+    </section>
+    <section class="login-form-wrap">
+        <div class="login-card">
+            <h2>ورود به سامانه</h2>
+            <div style="color:#64748b;font-size:.85rem">برای ادامه نام کاربری و رمز عبور خود را وارد کنید.</div>
+            <EditForm Model="Input" method="post" OnValidSubmit="LoginAsync" FormName="login" Enhance="false">
+                <DataAnnotationsValidator />
+                <label for="username">نام کاربری</label>
+                <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" autofocus dir="ltr" />
+                <label for="password">رمز عبور</label>
+                <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" dir="ltr" />
+                <div class="remember"><InputCheckbox id="remember" @bind-Value="Input.RememberMe" /><span>مرا به خاطر بسپار</span></div>
+                @if (_error is not null)
+                {
+                    <div class="error">@_error</div>
+                }
+                <button type="submit">ورود</button>
+            </EditForm>
+            @if (Env.IsDevelopment() || ShowDemo)
+            {
+                <div class="hint">
+                    <b>حساب‌های نمایشی:</b><br />
+                    admin / Admin@123 — مدیر سیستم<br />
+                    manager / Manager@123 — مدیر کارخانه<br />
+                    operator / Operator@123 — اپراتور
+                </div>
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromForm] private LoginModel Input { get; set; } = new();
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [Inject] private IConfiguration Config { get; set; } = default!;
+    private string? _error;
+    private bool ShowDemo => Config.GetValue<bool>("Database:SeedDemoData");
+
+    private async Task LoginAsync()
+    {
+        var user = await UserManager.FindByNameAsync(Input.UserName.Trim());
+        if (user is null || !user.IsActive)
+        {
+            _error = "نام کاربری یا رمز عبور نادرست است.";
+            return;
+        }
+        var result = await SignInManager.PasswordSignInAsync(user, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+        if (result.Succeeded)
+        {
+            user.LastLoginAt = DateTime.UtcNow;
+            await UserManager.UpdateAsync(user);
+            var target = string.IsNullOrEmpty(ReturnUrl) || !ReturnUrl.StartsWith('/') || ReturnUrl.StartsWith("//") ? "/" : ReturnUrl;
+            Nav.NavigateTo(target, forceLoad: true);
+            return;
+        }
+        _error = result.IsLockedOut ? "حساب شما به دلیل تلاش‌های ناموفق متعدد موقتاً قفل شد. ۱۰ دقیقه بعد تلاش کنید." : "نام کاربری یا رمز عبور نادرست است.";
+    }
+
+    private sealed class LoginModel
+    {
+        [Required(ErrorMessage = "نام کاربری الزامی است")] public string UserName { get; set; } = "";
+        [Required(ErrorMessage = "رمز عبور الزامی است")] public string Password { get; set; } = "";
+        public bool RememberMe { get; set; } = true;
+    }
+}

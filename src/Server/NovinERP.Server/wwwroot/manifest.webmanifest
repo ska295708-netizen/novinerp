@@ -1,0 +1,11 @@
+{
+  "name": "نوین ERP - اتوماسیون تولید",
+  "short_name": "نوین ERP",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "fa",
+  "background_color": "#0f172a",
+  "theme_color": "#1e3a8a",
+  "icons": [{ "src": "img/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
