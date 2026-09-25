@@ -178,7 +178,7 @@ public static class BusinessEndpoints
         var r = api.MapGroup("/remote").WithTags("کنترل از راه دور");
         r.MapGet("/commands", (Guid? machineId, RemoteControlService s, CancellationToken ct) => s.ListCommandsAsync(machineId, ct)).RequireAuthorization(Permissions.RemoteControl.View);
         r.MapPost("/execute", ([FromBody] ExecuteCommandRequest req, RemoteControlService s, CancellationToken ct) => s.ExecuteAsync(req, ct))
-            .RequireAuthorization(Permissions.RemoteControl.Execute).RequireRateLimiting("commands");
+            .RequireAuthorization(Permissions.RemoteControl.View).RequireRateLimiting("commands");
         r.MapPost("/executions/{id:guid}/approve", (Guid id, RemoteControlService s, CancellationToken ct) => s.DecideAsync(id, true, ct)).RequireAuthorization(Permissions.RemoteControl.Approve);
         r.MapPost("/executions/{id:guid}/reject", (Guid id, RemoteControlService s, CancellationToken ct) => s.DecideAsync(id, false, ct)).RequireAuthorization(Permissions.RemoteControl.Approve);
         r.MapGet("/executions", (RemoteControlService s, CancellationToken ct) => s.GetLogAsync(200, ct)).RequireAuthorization(Permissions.RemoteControl.View);

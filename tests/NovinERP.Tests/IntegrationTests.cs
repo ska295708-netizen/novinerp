@@ -62,6 +62,16 @@ public sealed class AppFixture : IAsyncLifetime
         scope.ServiceProvider.GetRequiredService<UserContext>().SetSystem(user);
         return scope;
     }
+
+    /// <summary>دامنه با کاربری که فقط مجوزهای مشخص‌شده را دارد.</summary>
+    public AsyncServiceScope ScopeAs(string user, params string[] permissions)
+    {
+        var scope = Services.CreateAsyncScope();
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, user)], "test"));
+        scope.ServiceProvider.GetRequiredService<UserContext>().Set(principal, permissions);
+        return scope;
+    }
 }
 
 public sealed class NullLiveNotifier : ILiveNotifier
@@ -311,6 +321,34 @@ public class ManufacturingFlowTests(AppFixture app)
             Assert.Equal("Succeeded", decided.Status);
             Assert.NotEmpty(((FakeGateway)app.Services.GetRequiredService<IDeviceGateway>()).Writes);
         }
+    }
+
+    [Fact]
+    public async Task Emergency_stop_needs_only_its_own_permission()
+    {
+        await using var s = app.ScopeAs("estop-operator", Permissions.RemoteControl.View, Permissions.RemoteControl.EmergencyStop);
+        var db = s.ServiceProvider.GetRequiredService<AppDbContext>();
+        var remote = s.ServiceProvider.GetRequiredService<NovinERP.Application.IIoT.RemoteControlService>();
+        var estop = await db.RemoteCommands.FirstAsync(c => c.Kind == RemoteCommandKind.EmergencyStop && c.IsEnabled);
+        var start = await db.RemoteCommands.FirstAsync(c => c.Kind == RemoteCommandKind.Start && c.IsEnabled);
+
+        var result = await remote.ExecuteAsync(new ExecuteCommandRequest(estop.Id, null, null, null, "خطر"));
+        Assert.Equal("Succeeded", result.Status);
+        await Assert.ThrowsAsync<ForbiddenException>(() => remote.ExecuteAsync(new ExecuteCommandRequest(start.Id, null, null, null, null)));
+    }
+
+    [Fact]
+    public async Task Requester_can_withdraw_but_not_approve_own_request()
+    {
+        await using var s = app.ScopeAs("requester", Permissions.RemoteControl.View, Permissions.RemoteControl.Execute, Permissions.RemoteControl.Approve);
+        var db = s.ServiceProvider.GetRequiredService<AppDbContext>();
+        var remote = s.ServiceProvider.GetRequiredService<NovinERP.Application.IIoT.RemoteControlService>();
+        var cmd = await db.RemoteCommands.FirstAsync(c => c.RequiresApproval && c.Kind == RemoteCommandKind.LoadRecipe);
+
+        var exec = await remote.ExecuteAsync(new ExecuteCommandRequest(cmd.Id, null, null, null, "آزمایش"));
+        await Assert.ThrowsAsync<BusinessException>(() => remote.DecideAsync(exec.Id, true));
+        var withdrawn = await remote.DecideAsync(exec.Id, false);
+        Assert.Equal("Rejected", withdrawn.Status);
     }
 
     [Fact]

@@ -59,8 +59,6 @@ public sealed class RemoteControlService(IAppDbContext db, ICurrentUser user, ID
 
     public async Task<CommandExecutionDto> ExecuteAsync(ExecuteCommandRequest r, CancellationToken ct = default)
     {
-        if (!user.HasPermission(Permissions.RemoteControl.Execute)) throw new ForbiddenException();
-
         RemoteCommand? cmd = null;
         Device device;
         DeviceTag? tag;
@@ -86,9 +84,13 @@ public sealed class RemoteControlService(IAppDbContext db, ICurrentUser user, ID
             value = r.Value;
         }
 
+        // توقف اضطراری مجوز مستقل دارد تا اپراتورها بدون مجوز کامل اجرای فرمان هم بتوانند ماشین را متوقف کنند
+        if (kind == RemoteCommandKind.EmergencyStop)
+        {
+            if (!user.HasPermission(Permissions.RemoteControl.EmergencyStop)) throw new ForbiddenException("مجوز توقف اضطراری را ندارید.");
+        }
+        else if (!user.HasPermission(Permissions.RemoteControl.Execute)) throw new ForbiddenException();
         if (!device.AllowRemoteControl) throw new BusinessException($"کنترل از راه دور برای دستگاه «{device.Name}» غیرفعال است.");
-        if (kind == RemoteCommandKind.EmergencyStop && !user.HasPermission(Permissions.RemoteControl.EmergencyStop))
-            throw new ForbiddenException("مجوز توقف اضطراری را ندارید.");
         if (tag is not null && !tag.IsWritable) throw new BusinessException($"تگ «{tag.Name}» قابل نوشتن نیست.");
 
         // اعتبارسنجی مقدار
@@ -148,7 +150,8 @@ public sealed class RemoteControlService(IAppDbContext db, ICurrentUser user, ID
         if (!user.HasPermission(Permissions.RemoteControl.Approve)) throw new ForbiddenException();
         var exec = await db.RemoteCommandExecutions.FindAsync([executionId], ct) ?? throw new NotFoundException("درخواست فرمان", executionId);
         if (exec.Status != RemoteCommandStatus.PendingApproval) throw new BusinessException("این درخواست در انتظار تأیید نیست.");
-        if (string.Equals(exec.RequestedBy, user.UserName, StringComparison.OrdinalIgnoreCase))
+        // درخواست‌کننده فقط می‌تواند درخواست خود را پس بگیرد (رد)، نه تأیید
+        if (approve && string.Equals(exec.RequestedBy, user.UserName, StringComparison.OrdinalIgnoreCase))
             throw new BusinessException("درخواست‌کننده نمی‌تواند فرمان خود را تأیید کند (اصل چهار چشم).");
         if (DateTime.UtcNow - exec.RequestedAt > ApprovalTimeout)
         {

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">نوین ERP</string>
+    <string name="alarm_channel">آلارم‌های تولید</string>
+    <string name="alarm_channel_desc">اعلان آلارم‌های ماشین‌آلات و سنسورها</string>
+</resources>

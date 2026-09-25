@@ -18,7 +18,7 @@ else
             var color = c.Color switch { "success" => Color.Success, "warning" => Color.Warning, "error" => Color.Error, "info" => Color.Info, "secondary" => Color.Secondary, _ => Color.Primary };
             <MudTooltip Text="@(c.InterlockOk ? (c.RequiresApproval ? "نیاز به تأیید دوم (دو نفره)" : c.KindTitle) : c.InterlockMessage)">
                 <MudButton Variant="@(c.Kind == "EmergencyStop" ? Variant.Filled : Variant.Outlined)" Color="color" StartIcon="@IconMap.For(c.Icon)"
-                           Disabled="@(!c.InterlockOk && c.Kind != "EmergencyStop" || !User.HasPermission(Permissions.RemoteControl.Execute))"
+                           Disabled="@(!c.InterlockOk && c.Kind != "EmergencyStop" || !User.HasPermission(c.Kind == "EmergencyStop" ? Permissions.RemoteControl.EmergencyStop : Permissions.RemoteControl.Execute))"
                            OnClick="() => ExecuteAsync(c)" Size="@(Compact ? Size.Small : Size.Medium)">
                     @c.Name @if (ShowMachine) { <small class="mr-1">(@c.MachineName)</small> }
                     @if (c.RequiresApproval) { <MudIcon Icon="@Icons.Material.Filled.Group" Size="Size.Small" Class="mr-1" /> }
