@@ -122,6 +122,7 @@ public sealed class WorkOrderService(
             .Where(x => x.ItemId == item.Id && x.IsDefault).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
 
         var defaultWh = item.DefaultWarehouseId ?? await db.Warehouses.Where(w => !w.IsScrapWarehouse && !w.IsQuarantine).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(ct);
+        var materialWh = await db.Warehouses.Where(w => !w.IsScrapWarehouse && !w.IsQuarantine && !w.IsWip).OrderBy(w => w.Code).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(ct) ?? defaultWh;
 
         var wo = new WorkOrder
         {
@@ -137,7 +138,7 @@ public sealed class WorkOrderService(
             SalesOrderId = salesOrderId,
             ParentWorkOrderId = parentId,
             Status = WorkOrderStatus.Planned,
-            SourceWarehouseId = defaultWh,
+            SourceWarehouseId = materialWh,
             TargetWarehouseId = defaultWh,
             Notes = notes,
             SiteId = user.SiteId,
@@ -495,7 +496,7 @@ public sealed class WorkOrderService(
         // کسر خودکار مواد (Backflush)
         var consumedQty = r.GoodQty + r.ScrapQty;
         var consumedLots = new List<(Guid LotId, decimal Qty)>();
-        var sourceWh = wo.SourceWarehouseId ?? throw new BusinessException("انبار مواد دستور کار مشخص نیست.");
+        var shortages = new List<string>();
         foreach (var m in wo.Materials.Where(m => m.Backflush))
         {
             var belongsHere = m.OperationSeq.HasValue ? op is not null && m.OperationSeq == op.Sequence : isLastOp;
@@ -503,9 +504,13 @@ public sealed class WorkOrderService(
             var perUnit = wo.PlannedQty == 0 ? 0 : m.RequiredQty / wo.PlannedQty;
             var issue = Math.Round(perUnit * consumedQty, 4);
             if (issue <= 0) continue;
+            var sourceWh = m.Item.DefaultWarehouseId ?? wo.SourceWarehouseId ?? throw new BusinessException("انبار مواد دستور کار مشخص نیست.");
+            // کسر خودکار نباید ثبت تولید را متوقف کند؛ کسری به عنوان استثنا گزارش می‌شود
             var issued = await inventory.IssueFefoAsync(InventoryTransactionType.ProductionIssue, m.Item, sourceWh, issue,
-                nameof(WorkOrder), wo.Id, wo.Number, ct);
-            m.IssuedQty += issue;
+                nameof(WorkOrder), wo.Id, wo.Number, ct, allowShortage: true);
+            var issuedQty = issued.Sum(x => x.Qty);
+            if (issuedQty < issue) shortages.Add($"{m.Item.Name}: {issue - issuedQty:0.##}");
+            m.IssuedQty += issuedQty;
             var cost = issued.Sum(x => x.Qty * x.Cost);
             wo.MaterialCost += Math.Round(cost, 0);
             consumedLots.AddRange(issued.Where(x => x.LotId.HasValue).Select(x => (x.LotId!.Value, x.Qty)));
@@ -558,9 +563,11 @@ public sealed class WorkOrderService(
             WorkOrder = wo.Number, ItemCode = wo.Item?.Code, r.GoodQty, r.ScrapQty, Operation = op?.Name, r.Source, Time = end
         }, ct);
 
-        return OperationResult.Ok(autoCompleted
+        var message = autoCompleted
             ? $"تولید ثبت شد و دستور کار {wo.Number} تکمیل گردید."
-            : $"ثبت شد: {r.GoodQty:0.##} سالم، {r.ScrapQty:0.##} ضایعات.", report.Id);
+            : $"ثبت شد: {r.GoodQty:0.##} سالم، {r.ScrapQty:0.##} ضایعات.";
+        if (shortages.Count > 0) message += " ⚠ کسری کسر خودکار: " + string.Join("، ", shortages);
+        return OperationResult.Ok(message, report.Id);
     }
 
     private async Task<Guid?> FindShiftAsync(DateTime utc, CancellationToken ct)

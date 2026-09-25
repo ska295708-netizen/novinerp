@@ -109,6 +109,9 @@ public interface IAppDbContext
     DbSet<IntegrationLog> IntegrationLogs { get; }
     DbSet<ScheduledReport> ScheduledReports { get; }
 
+    /// <summary>برای به‌روزرسانی‌های پرتکرار (مانند IIoT) ثبت ممیزی را خاموش می‌کند.</summary>
+    bool AuditEnabled { get; set; }
+
     DbSet<TEntity> Set<TEntity>() where TEntity : class;
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default);
@@ -122,6 +125,12 @@ public interface ICurrentUser
     Guid? SiteId { get; }
     string? IpAddress { get; }
     bool HasPermission(string permission);
+}
+
+/// <summary>تعیین هویت سیستمی برای Scopeهای پس‌زمینه (زمان‌بند، IIoT، ...).</summary>
+public interface ISystemIdentityScope
+{
+    void SetSystem(string name = "system");
 }
 
 /// <summary>انتشار رویدادهای بلادرنگ به کلاینت‌ها (SignalR) و مؤلفه‌های داخلی (Blazor).</summary>

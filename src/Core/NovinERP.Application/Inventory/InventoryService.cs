@@ -167,7 +167,7 @@ public sealed class InventoryService(IAppDbContext db, NumberingService numberin
 
     /// <summary>برداشت از موجودی با اولویت FEFO/FIFO بین بچ‌ها. خروجی: لیست (بچ، مقدار، بها).</summary>
     public async Task<List<(Guid? LotId, decimal Qty, decimal Cost)>> IssueFefoAsync(InventoryTransactionType type, Item item, Guid warehouseId,
-        decimal qty, string? refType, Guid? refId, string? refNumber, CancellationToken ct)
+        decimal qty, string? refType, Guid? refId, string? refNumber, CancellationToken ct, bool allowShortage = false)
     {
         var result = new List<(Guid?, decimal, decimal)>();
         var balances = await db.StockBalances.Include(b => b.Lot)
@@ -187,6 +187,11 @@ public sealed class InventoryService(IAppDbContext db, NumberingService numberin
             var tx = await StageAsync(type, item, warehouseId, take, null, b.LotId, refType, refId, refNumber, null, ct);
             result.Add((b.LotId, take, tx.UnitCost));
             remaining -= take;
+        }
+        if (remaining > 0 && allowShortage)
+        {
+            var wh = await db.Warehouses.FindAsync([warehouseId], ct);
+            if (wh is not { AllowNegative: true }) return result; // کسری به صورت استثنا گزارش می‌شود
         }
         if (remaining > 0)
         {
