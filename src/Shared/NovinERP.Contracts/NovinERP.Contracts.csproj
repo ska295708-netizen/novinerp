@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>NovinERP.Contracts</RootNamespace>
+    <Description>قراردادهای مشترک (DTO) و کلاینت API برای نسخه‌های وب، دسکتاپ و یکپارچه‌سازی</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+</Project>
