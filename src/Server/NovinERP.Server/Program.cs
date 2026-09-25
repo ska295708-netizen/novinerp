@@ -29,6 +29,10 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// فرهنگ پیش‌فرض: فارسی با تقویم شمسی
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = NovinERP.Server.Components.Shared.AppTheme.Persian;
+System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = NovinERP.Server.Components.Shared.AppTheme.Persian;
+
 // ------------------------------------------------------------------ Logging
 builder.Host.UseSerilog((ctx, cfg) => cfg
     .ReadFrom.Configuration(ctx.Configuration)
@@ -184,6 +188,13 @@ app.UseExceptionHandler(e => e.Run(async ctx =>
 }));
 if (!app.Environment.IsDevelopment()) app.UseHsts();
 
+app.UseRequestLocalization(new RequestLocalizationOptions
+{
+    DefaultRequestCulture = new Microsoft.AspNetCore.Localization.RequestCulture(NovinERP.Server.Components.Shared.AppTheme.Persian),
+    SupportedCultures = [NovinERP.Server.Components.Shared.AppTheme.Persian],
+    SupportedUICultures = [NovinERP.Server.Components.Shared.AppTheme.Persian],
+    RequestCultureProviders = []
+});
 app.UseResponseCompression();
 app.UseSerilogRequestLogging(o => o.GetLevel = (ctx, _, ex) =>
     ex is not null || ctx.Response.StatusCode >= 500 ? Serilog.Events.LogEventLevel.Error :

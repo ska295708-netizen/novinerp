@@ -77,13 +77,12 @@ public static class AppTheme
 
     public static readonly CultureInfo Persian = CreatePersian();
 
+    /// <summary>فرهنگ فارسی با تقویم شمسی و قالب عددی لاتین (برای ورود داده عددی بدون ابهام ممیز).</summary>
     private static CultureInfo CreatePersian()
     {
         var c = new CultureInfo("fa-IR");
-        if (c.DateTimeFormat.Calendar is not PersianCalendar)
-        {
-            try { c.DateTimeFormat.Calendar = new PersianCalendar(); } catch (ArgumentOutOfRangeException) { }
-        }
+        try { c.DateTimeFormat.Calendar = new PersianCalendar(); } catch (ArgumentOutOfRangeException) { }
+        c.NumberFormat = (NumberFormatInfo)CultureInfo.InvariantCulture.NumberFormat.Clone();
         return c;
     }
 }

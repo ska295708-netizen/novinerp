@@ -548,18 +548,21 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
             var energyTag = tagMap[m.Id][TagPurpose.Energy];
             double energy = _rnd.Next(20_000, 90_000);
 
-            for (var d = 14; d >= 1; d--)
+            for (var d = 14; d >= 0; d--)
             {
                 var day = todayLocal.AddDays(-d);
-                if (day.DayOfWeek == DayOfWeek.Friday) continue;
+                if (day.DayOfWeek == DayOfWeek.Friday && d > 0) continue;
                 foreach (var s in shifts)
                 {
                     var start = PersianDate.ToUtc(day + s.StartTime.ToTimeSpan());
+                    if (start >= DateTime.UtcNow.AddMinutes(-20)) continue;
                     var shiftMinutes = s.NetHours * 60;
-                    var downMinutes = _rnd.NextDouble() < 0.55 ? _rnd.Next(10, 95) : 0;
+                    // امروز: فقط تا لحظه راه‌اندازی (دقیقه‌های باقی‌مانده را شمارنده زنده ثبت می‌کند)
+                    if (start.AddMinutes(shiftMinutes) > DateTime.UtcNow) shiftMinutes = Math.Max(10, (DateTime.UtcNow - start).TotalMinutes - 2);
+                    var downMinutes = _rnd.NextDouble() < 0.55 ? Math.Min(_rnd.Next(10, 95), (int)(shiftMinutes / 4)) : 0;
                     if (downMinutes > 0)
                     {
-                        var ds = start.AddMinutes(_rnd.Next(30, 300));
+                        var ds = start.AddMinutes(_rnd.Next(5, Math.Max(6, (int)(shiftMinutes - downMinutes))));
                         db.DowntimeEvents.Add(new DowntimeEvent { MachineId = m.Id, StartTime = ds, EndTime = ds.AddMinutes(downMinutes),
                             ReasonId = reasons[_rnd.Next(reasons.Count)].Id, Source = _rnd.NextDouble() < 0.6 ? "Sensor" : "Manual", WorkOrderId = wo.Id, SiteId = m.SiteId });
                     }
@@ -581,7 +584,7 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
                     op.ActualRunMinutes += (decimal)run;
 
                     // انرژی ساعتی
-                    for (var h = 0; h < 8; h++)
+                    for (var h = 0; h < Math.Ceiling(shiftMinutes / 60); h++)
                     {
                         var hour = start.AddHours(h);
                         var kwh = (double)(m.RatedPowerKw ?? 10) * (0.55 + _rnd.NextDouble() * 0.35);

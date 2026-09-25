@@ -5,11 +5,11 @@
 @font-face { font-family: 'Vazirmatn'; src: url('../fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
 @font-face { font-family: 'Vazirmatn'; src: url('../fonts/Vazirmatn-Black.woff2') format('woff2'); font-weight: 800 900; font-display: swap; }
 
-html, body { font-family: 'Vazirmatn', Tahoma, sans-serif; font-feature-settings: "ss01"; }
+html, body { font-family: "Vazirmatn", Tahoma, sans-serif; font-feature-settings: "ss01"; }
 body { margin: 0; }
 * { box-sizing: border-box; }
-.ltr { direction: ltr; unicode-bidi: embed; }
-.num { font-feature-settings: "tnum"; direction: ltr; unicode-bidi: embed; }
+.ltr { direction: ltr; unicode-bidi: embed; font-feature-settings: normal; }
+.num { font-feature-settings: "ss01", "tnum"; direction: ltr; unicode-bidi: embed; }
 
 /* ================= نوار بالا ================= */
 .app-bar { background: linear-gradient(90deg, #0f172a 0%, #1e3a8a 55%, #312e81 100%) !important; }

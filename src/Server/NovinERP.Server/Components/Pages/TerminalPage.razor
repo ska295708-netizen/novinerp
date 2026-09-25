@@ -150,15 +150,15 @@ else
     {
         _machines = await Monitor.GetStatusesAsync();
         _scrapReasons = (await Db.ScrapReasons.AsNoTracking().Where(r => r.IsActive).ToListAsync()).Select(r => new LookupItem(r.Id, r.Name)).ToList();
-        if (MachineQuery.HasValue) await SelectAsync(MachineQuery.Value);
+        if (MachineQuery.HasValue) await SelectAsync(MachineQuery.Value, updateUrl: false);
         Bus.WorkOrderChanged += OnWo;
         Bus.MachineState += OnState;
     }
 
-    private async Task SelectAsync(Guid id)
+    private async Task SelectAsync(Guid id, bool updateUrl = true)
     {
         _machine = (await Monitor.GetStatusesAsync(id)).FirstOrDefault();
-        Nav.NavigateTo($"/terminal?machine={id}", replace: true);
+        if (updateUrl && MachineQuery != id) Nav.NavigateTo($"/terminal?machine={id}", replace: true);
         await LoadQueueAsync();
     }
 
@@ -183,7 +183,7 @@ else
         {
             var r = await WorkOrders.OperationActionAsync(new OperationActionRequest(opId, "start", _machine!.Id, _employeeId));
             Snackbar.Add(r.Message ?? "شروع شد", MudSeverity.Success);
-            await SelectAsync(_machine.Id);
+            await SelectAsync(_machine.Id, updateUrl: false);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
     }
@@ -195,7 +195,7 @@ else
         {
             var r = await WorkOrders.OperationActionAsync(new OperationActionRequest(_current.Id, action, _machine!.Id, _employeeId));
             Snackbar.Add(r.Message ?? "انجام شد", MudSeverity.Success);
-            await SelectAsync(_machine.Id);
+            await SelectAsync(_machine.Id, updateUrl: false);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
     }
@@ -218,7 +218,7 @@ else
     {
         var p = new DialogParameters<DowntimeDialog> { { x => x.MachineId, _machine!.Id } };
         var dlg = await Dialogs.ShowAsync<DowntimeDialog>("ثبت توقف", p, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
-        if ((await dlg.Result) is { Canceled: false }) await SelectAsync(_machine.Id);
+        if ((await dlg.Result) is { Canceled: false }) await SelectAsync(_machine.Id, updateUrl: false);
     }
 
     private async Task MaintenanceAsync()
