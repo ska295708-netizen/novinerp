@@ -24,7 +24,7 @@ public partial class LoginWindow : Window
         {
             var url = (ServerBox.Text ?? "").Trim().TrimEnd('/');
             var api = new NovinApiClient(url);
-            await api.LoginAsync(UserBox.Text ?? "", PasswordBox.Text ?? "");
+            await api.LoginAsync(UserBox.Text ?? "", PasswordBox.Text ?? "", CodeBox.IsVisible ? CodeBox.Text : null);
             Session.Api = api;
             AppSettings.Current.ServerUrl = url;
             AppSettings.Current.LastUser = UserBox.Text;
@@ -46,6 +46,13 @@ public partial class LoginWindow : Window
                 main.Close();
             });
             Close();
+        }
+        catch (TwoFactorRequiredException ex)
+        {
+            CodeLabel.IsVisible = CodeBox.IsVisible = true;
+            CodeBox.Text = "";
+            CodeBox.Focus();
+            Show(ex.Message);
         }
         catch (ApiException ex) { Show(ex.Message); }
         catch (Exception ex) when (ex is HttpRequestException or UriFormatException or TaskCanceledException or InvalidOperationException)

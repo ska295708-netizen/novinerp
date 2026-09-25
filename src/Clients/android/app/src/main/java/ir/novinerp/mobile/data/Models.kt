@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonElement
 // قراردادهای API (هم‌نام با NovinERP.Contracts در سرور؛ JSON به صورت camelCase)
 
 @Serializable
-data class LoginRequest(val userName: String, val password: String, val deviceName: String? = null)
+data class LoginRequest(val userName: String, val password: String, val deviceName: String? = null, val twoFactorCode: String? = null)
 
 @Serializable
 data class RefreshRequest(val refreshToken: String)

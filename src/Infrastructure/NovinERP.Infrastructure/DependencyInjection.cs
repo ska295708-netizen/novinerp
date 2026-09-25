@@ -109,6 +109,7 @@ public static class DependencyInjection
         services.AddScoped<PermissionService>();
         services.AddScoped<TokenService>();
         services.AddScoped<UserAdminService>();
+        services.AddScoped<TwoFactorService>();
         services.AddScoped<ApiKeyService>();
         services.AddScoped<DataSeeder>();
         services.AddScoped<BackupService>();

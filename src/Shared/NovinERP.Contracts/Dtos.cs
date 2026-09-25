@@ -33,7 +33,18 @@ public sealed record EntityMetadataDto(
 
 // ======================= احراز هویت =======================
 
-public sealed record LoginRequest(string UserName, string Password, string? DeviceName = null);
+/// <param name="TwoFactorCode">کد ۶ رقمی برنامه احراز هویت یا کد بازیابی (برای کاربرانی که ورود دومرحله‌ای دارند).</param>
+public sealed record LoginRequest(string UserName, string Password, string? DeviceName = null, string? TwoFactorCode = null);
+
+public sealed record TwoFactorStatusDto(bool Enabled, int RecoveryCodesLeft);
+
+public sealed record TwoFactorSetupDto(string SharedKey, string AuthenticatorUri, string QrSvg);
+
+public sealed record TwoFactorCodeRequest(string Code);
+
+public sealed record TwoFactorDisableRequest(string Password);
+
+public sealed record RecoveryCodesDto(IReadOnlyList<string> Codes);
 
 public sealed record LoginResponse(
     string AccessToken, DateTime ExpiresAt, string RefreshToken,
@@ -48,7 +59,7 @@ public sealed record UserInfoDto(
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
 public sealed record UserDto(Guid Id, string UserName, string FullName, string? Email, string? Phone,
-    bool IsActive, IReadOnlyList<string> Roles, DateTime? LastLoginAt);
+    bool IsActive, IReadOnlyList<string> Roles, DateTime? LastLoginAt, bool TwoFactorEnabled = false);
 
 public sealed record SaveUserRequest(Guid? Id, string UserName, string FullName, string? Email, string? Phone,
     bool IsActive, string? Password, IReadOnlyList<string> Roles);

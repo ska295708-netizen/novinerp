@@ -122,7 +122,7 @@ public sealed class UserAdminService(AppDbContext db, UserManager<AppUser> users
         var list = await db.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync(ct);
         var userRoles = await (from ur in db.UserRoles join r in db.Roles on ur.RoleId equals r.Id select new { ur.UserId, r.Name }).ToListAsync(ct);
         return list.Select(u => new UserDto(u.Id, u.UserName!, u.FullName, u.Email, u.PhoneNumber, u.IsActive,
-            userRoles.Where(x => x.UserId == u.Id).Select(x => x.Name!).ToList(), u.LastLoginAt)).ToList();
+            userRoles.Where(x => x.UserId == u.Id).Select(x => x.Name!).ToList(), u.LastLoginAt, u.TwoFactorEnabled)).ToList();
     }
 
     public async Task<OperationResult> SaveUserAsync(SaveUserRequest r, CancellationToken ct = default)

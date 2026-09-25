@@ -17,15 +17,41 @@ public static class CoreEndpoints
     {
         var g = api.MapGroup("/auth").WithTags("احراز هویت");
 
-        g.MapPost("/login", async ([FromBody] LoginRequest r, UserManager<AppUser> users, SignInManager<AppUser> signIn, TokenService tokens, HttpContext http) =>
+        g.MapPost("/login", async ([FromBody] LoginRequest r, UserManager<AppUser> users, SignInManager<AppUser> signIn, TokenService tokens,
+            TwoFactorService twoFactor, HttpContext http) =>
         {
             var user = await users.FindByNameAsync(r.UserName.Trim());
             if (user is null || !user.IsActive) return Results.Unauthorized();
             var check = await signIn.CheckPasswordSignInAsync(user, r.Password, lockoutOnFailure: true);
             if (check.IsLockedOut) return Results.Problem("حساب کاربری به دلیل تلاش‌های ناموفق موقتاً قفل شده است.", statusCode: 423);
             if (!check.Succeeded) return Results.Unauthorized();
+            if (await users.GetTwoFactorEnabledAsync(user))
+            {
+                var twoFactorRequired = new Dictionary<string, object?> { ["requiresTwoFactor"] = true };
+                if (string.IsNullOrWhiteSpace(r.TwoFactorCode))
+                    return Results.Problem(title: "کد تأیید دومرحله‌ای را وارد کنید.", statusCode: 401, extensions: twoFactorRequired);
+                if (!await twoFactor.VerifyLoginCodeAsync(user, r.TwoFactorCode))
+                    return await users.IsLockedOutAsync(user)
+                        ? Results.Problem("حساب کاربری به دلیل تلاش‌های ناموفق موقتاً قفل شده است.", statusCode: 423)
+                        : Results.Problem(title: "کد تأیید دومرحله‌ای نادرست است.", statusCode: 401, extensions: twoFactorRequired);
+            }
             return Results.Ok(await tokens.IssueAsync(user, r.DeviceName, http.Connection.RemoteIpAddress?.ToString()));
-        }).AllowAnonymous().RequireRateLimiting("login").WithSummary("ورود و دریافت توکن JWT");
+        }).AllowAnonymous().RequireRateLimiting("login").WithSummary("ورود و دریافت توکن JWT (در صورت فعال بودن، همراه کد دومرحله‌ای)");
+
+        var tf = g.MapGroup("/2fa").RequireAuthorization();
+        tf.MapGet("/", async (ClaimsPrincipal p, UserManager<AppUser> users, TwoFactorService s) =>
+            await s.StatusAsync(await users.GetUserAsync(p) ?? throw new ForbiddenException()));
+        tf.MapPost("/setup", async (ClaimsPrincipal p, UserManager<AppUser> users, TwoFactorService s) =>
+            await s.SetupAsync(await users.GetUserAsync(p) ?? throw new ForbiddenException())).WithSummary("کلید و QR برای برنامه احراز هویت");
+        tf.MapPost("/enable", async ([FromBody] TwoFactorCodeRequest r, ClaimsPrincipal p, UserManager<AppUser> users, TwoFactorService s) =>
+            await s.EnableAsync(await users.GetUserAsync(p) ?? throw new ForbiddenException(), r.Code)).WithSummary("فعال‌سازی و دریافت کدهای بازیابی");
+        tf.MapPost("/recovery-codes", async ([FromBody] TwoFactorCodeRequest r, ClaimsPrincipal p, UserManager<AppUser> users, TwoFactorService s) =>
+            await s.RegenerateRecoveryCodesAsync(await users.GetUserAsync(p) ?? throw new ForbiddenException(), r.Code));
+        tf.MapPost("/disable", async ([FromBody] TwoFactorDisableRequest r, ClaimsPrincipal p, UserManager<AppUser> users, TwoFactorService s) =>
+        {
+            await s.DisableAsync(await users.GetUserAsync(p) ?? throw new ForbiddenException(), r.Password);
+            return OperationResult.Ok("ورود دومرحله‌ای غیرفعال شد.");
+        });
 
         g.MapPost("/refresh", async ([FromBody] RefreshRequest r, TokenService tokens, HttpContext http) =>
             await tokens.RefreshAsync(r.RefreshToken, http.Connection.RemoteIpAddress?.ToString()) is { } res ? Results.Ok(res) : Results.Unauthorized())
@@ -83,6 +109,12 @@ public static class CoreEndpoints
         api.MapGet("/permissions", () => Permissions.GetAll()).RequireAuthorization().WithTags("مدیریت");
 
         var admin = api.MapGroup("/admin").WithTags("مدیریت");
+        admin.MapPost("/users/{id:guid}/reset-2fa", async (Guid id, UserManager<AppUser> users, TwoFactorService s) =>
+        {
+            var user = await users.FindByIdAsync(id.ToString()) ?? throw new NotFoundException("کاربر", id);
+            await s.AdminResetAsync(user);
+            return OperationResult.Ok($"ورود دومرحله‌ای «{user.UserName}» بازنشانی شد.");
+        }).RequireAuthorization(Permissions.Administration.Users).WithSummary("بازنشانی ورود دومرحله‌ای کاربر (گم شدن گوشی)");
         admin.MapGet("/users", (UserAdminService s, CancellationToken ct) => s.ListUsersAsync(ct)).RequireAuthorization(Permissions.Administration.Users);
         admin.MapPost("/users", ([FromBody] SaveUserRequest r, UserAdminService s, CancellationToken ct) => s.SaveUserAsync(r, ct)).RequireAuthorization(Permissions.Administration.Users);
         admin.MapGet("/roles", (UserAdminService s, CancellationToken ct) => s.ListRolesAsync(ct)).RequireAuthorization(Permissions.Administration.Roles);

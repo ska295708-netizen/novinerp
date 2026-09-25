@@ -46,11 +46,16 @@ public sealed class NovinApiClient : IDisposable
     public bool Can(string permission) => CurrentUser is not null && Permissions.Has(CurrentUser.Permissions, permission);
 
     // ---------------------------------------------------------------- Auth
-    public async Task<LoginResponse> LoginAsync(string userName, string password, CancellationToken ct = default)
+    public async Task<LoginResponse> LoginAsync(string userName, string password, string? twoFactorCode = null, CancellationToken ct = default)
     {
-        var res = await _http.PostAsJsonAsync("api/v1/auth/login", new LoginRequest(userName, password, Environment.MachineName), JsonOptions, ct);
+        var res = await _http.PostAsJsonAsync("api/v1/auth/login", new LoginRequest(userName, password, Environment.MachineName, twoFactorCode), JsonOptions, ct);
         if (res.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            var body = await res.Content.ReadAsStringAsync(ct);
+            if (body.Contains("requiresTwoFactor", StringComparison.Ordinal))
+                throw new TwoFactorRequiredException(string.IsNullOrWhiteSpace(twoFactorCode) ? "کد تأیید دومرحله‌ای را وارد کنید." : "کد تأیید دومرحله‌ای نادرست است.");
             throw new ApiException(401, "نام کاربری یا رمز عبور نادرست است.");
+        }
         var login = await ReadAsync<LoginResponse>(res, ct);
         ApplyLogin(login);
         return login;
@@ -270,7 +275,10 @@ public sealed class NovinApiClient : IDisposable
     }
 }
 
-public sealed class ApiException(int statusCode, string message) : Exception(message)
+public class ApiException(int statusCode, string message) : Exception(message)
 {
     public int StatusCode { get; } = statusCode;
 }
+
+/// <summary>کاربر ورود دومرحله‌ای دارد و باید کد برنامه احراز هویت را وارد کند.</summary>
+public sealed class TwoFactorRequiredException(string message) : ApiException(401, message);

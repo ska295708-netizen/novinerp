@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.novinerp.mobile.NovinApp
 import ir.novinerp.mobile.R
+import ir.novinerp.mobile.data.TwoFactorRequired
 import ir.novinerp.mobile.ui.components.MessageBar
 import ir.novinerp.mobile.ui.theme.AppColors
 
@@ -61,6 +63,9 @@ class LoginViewModel(app: NovinApp) : BaseViewModel(app) {
     var server by androidx.compose.runtime.mutableStateOf(app.session.serverUrl)
     var userName by androidx.compose.runtime.mutableStateOf(app.session.lastUser ?: "")
     var password by androidx.compose.runtime.mutableStateOf("")
+    var code by androidx.compose.runtime.mutableStateOf("")
+    /** سرور اعلام کرده ورود دومرحله‌ای لازم است. */
+    var needsCode by androidx.compose.runtime.mutableStateOf(false)
 
     fun login(onSuccess: () -> Unit) {
         if (userName.isBlank() || password.isBlank()) {
@@ -70,8 +75,14 @@ class LoginViewModel(app: NovinApp) : BaseViewModel(app) {
         launchSafe {
             val url = server.trim().let { if (it.startsWith("http")) it else "http://$it" }
             if (url != session.serverUrl) session.serverUrl = url
-            session.login(userName.trim(), password)
-            onSuccess()
+            try {
+                session.login(userName.trim(), password, code.trim().ifBlank { null })
+                onSuccess()
+            } catch (e: TwoFactorRequired) {
+                needsCode = true
+                code = ""
+                error = e.message
+            }
         }
     }
 }
@@ -123,6 +134,15 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                         keyboardActions = KeyboardActions(onDone = { vm.login(onLoggedIn) }),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (vm.needsCode) {
+                        OutlinedTextField(
+                            value = vm.code, onValueChange = { vm.code = it }, label = { Text("کد تأیید دومرحله‌ای") },
+                            leadingIcon = { Icon(Icons.Filled.Security, null) }, singleLine = true, textStyle = ltr,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { vm.login(onLoggedIn) }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     MessageBar(vm.error, true)
                     Button(onClick = { vm.login(onLoggedIn) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                         if (vm.busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)

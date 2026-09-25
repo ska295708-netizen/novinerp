@@ -5,6 +5,7 @@
 @inject UserManager<AppUser> Users
 @inject AuthenticationStateProvider Auth
 @inject NovinERP.Application.Abstractions.ICurrentUser Current
+@inject TwoFactorService TwoFactor
 @inject ISnackbar Snackbar
 
 <PageTitle>پروفایل | نوین ERP</PageTitle>
@@ -23,11 +24,98 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ChangeAsync">تغییر رمز</MudButton>
         </MudPaper>
     </MudItem>
+    <MudItem xs="12" md="6">
+        <MudPaper Class="card pa-4">
+            <div class="d-flex align-center gap-2 mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Security" Color="@(_status?.Enabled == true ? Color.Success : Color.Default)" />
+                <div class="card-title">ورود دومرحله‌ای (کد یک‌بار مصرف)</div>
+                <MudSpacer />
+                <MudChip T="string" Size="Size.Small" Color="@(_status?.Enabled == true ? Color.Success : Color.Warning)">@(_status?.Enabled == true ? "فعال" : "غیرفعال")</MudChip>
+            </div>
+            @if (_codes is not null)
+            {
+                <MudAlert Severity="MudSeverity.Warning" Class="mb-3">این کدهای بازیابی را در جای امنی نگه دارید؛ هر کد فقط یک بار و در صورت در دسترس نبودن گوشی قابل استفاده است. دیگر نمایش داده نمی‌شوند.</MudAlert>
+                <div class="ltr" style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-family:monospace;font-size:1rem">
+                    @foreach (var c in _codes) { <div>@c</div> }
+                </div>
+                <MudButton Class="mt-3" Variant="Variant.Outlined" OnClick="@(() => _codes = null)">ذخیره کردم</MudButton>
+            }
+            else if (_status?.Enabled == true)
+            {
+                <MudText Typo="Typo.body2" Class="mb-3">ورود شما با رمز عبور و کد برنامه احراز هویت محافظت می‌شود. کدهای بازیابی باقی‌مانده: <b>@_status.RecoveryCodesLeft</b></MudText>
+                <MudTextField T="string" @bind-Value="_code" Label="کد فعلی برنامه (برای کدهای بازیابی جدید)" Variant="Variant.Outlined" Class="mb-2 ltr" />
+                <MudButton Variant="Variant.Outlined" OnClick="RegenerateAsync" Disabled="string.IsNullOrWhiteSpace(_code)">دریافت کدهای بازیابی جدید</MudButton>
+                <MudDivider Class="my-3" />
+                <MudTextField T="string" @bind-Value="_password" Label="رمز عبور (برای غیرفعال‌سازی)" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-2" />
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="DisableAsync" Disabled="string.IsNullOrWhiteSpace(_password)">غیرفعال کردن ورود دومرحله‌ای</MudButton>
+            }
+            else if (_setup is null)
+            {
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    با فعال‌سازی، علاوه بر رمز عبور، کد ۶ رقمی برنامه‌ای مانند Google Authenticator یا Microsoft Authenticator هنگام ورود لازم است.
+                    برای کاربرانی که مجوز کنترل از راه دور یا مدیریت دارند به شدت توصیه می‌شود.
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.QrCode2" OnClick="SetupAsync">شروع فعال‌سازی</MudButton>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2">۱. کد QR را با برنامه احراز هویت اسکن کنید (یا کلید زیر را دستی وارد کنید).</MudText>
+                <div style="width:180px;height:180px;margin:12px auto;background:#fff;padding:8px;border-radius:8px">@((MarkupString)_setup.QrSvg)</div>
+                <div class="ltr" style="text-align:center;font-family:monospace;font-size:.95rem;margin-bottom:12px">@_setup.SharedKey</div>
+                <MudText Typo="Typo.body2" Class="mb-2">۲. کد ۶ رقمی نمایش‌داده‌شده در برنامه را وارد کنید.</MudText>
+                <MudTextField T="string" @bind-Value="_code" Label="کد تأیید" Variant="Variant.Outlined" Class="mb-2 ltr" MaxLength="8" />
+                <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="EnableAsync" Disabled="string.IsNullOrWhiteSpace(_code)">تأیید و فعال‌سازی</MudButton>
+            }
+        </MudPaper>
+    </MudItem>
 </MudGrid>
 
 @code {
     private string? _current, _new, _confirm, _fullName;
     private IList<string> _roles = [];
+    private TwoFactorStatusDto? _status;
+    private TwoFactorSetupDto? _setup;
+    private IReadOnlyList<string>? _codes;
+    private string? _code, _password;
+
+    private async Task<AppUser> MeAsync() => await Users.GetUserAsync((await Auth.GetAuthenticationStateAsync()).User) ?? throw new NovinERP.Application.Abstractions.ForbiddenException();
+
+    private async Task TwoFactorActionAsync(Func<AppUser, Task> action)
+    {
+        try
+        {
+            var me = await MeAsync();
+            await action(me);
+            _status = await TwoFactor.StatusAsync(await MeAsync());
+        }
+        catch (NovinERP.Application.Abstractions.BusinessException ex)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+
+    private Task SetupAsync() => TwoFactorActionAsync(async u => _setup = await TwoFactor.SetupAsync(u));
+
+    private Task EnableAsync() => TwoFactorActionAsync(async u =>
+    {
+        _codes = (await TwoFactor.EnableAsync(u, _code ?? "")).Codes;
+        _setup = null;
+        _code = null;
+        Snackbar.Add("ورود دومرحله‌ای فعال شد.", MudSeverity.Success);
+    });
+
+    private Task RegenerateAsync() => TwoFactorActionAsync(async u =>
+    {
+        _codes = (await TwoFactor.RegenerateRecoveryCodesAsync(u, _code ?? "")).Codes;
+        _code = null;
+    });
+
+    private Task DisableAsync() => TwoFactorActionAsync(async u =>
+    {
+        await TwoFactor.DisableAsync(u, _password ?? "");
+        _password = null;
+        Snackbar.Add("ورود دومرحله‌ای غیرفعال شد.", MudSeverity.Info);
+    });
 
     protected override async Task OnInitializedAsync()
     {
@@ -35,6 +123,7 @@
         if (user is null) return;
         _fullName = user.FullName;
         _roles = await Users.GetRolesAsync(user);
+        _status = await TwoFactor.StatusAsync(user);
     }
 
     private async Task ChangeAsync()

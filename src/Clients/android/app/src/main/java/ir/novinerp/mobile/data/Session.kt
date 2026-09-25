@@ -82,8 +82,15 @@ class Session(context: Context) {
             .create(NovinApi::class.java)
     }
 
-    suspend fun login(userName: String, password: String): UserInfo {
-        val res = api.login(LoginRequest(userName, password, "${Build.MANUFACTURER} ${Build.MODEL}"))
+    suspend fun login(userName: String, password: String, twoFactorCode: String? = null): UserInfo {
+        val res = try {
+            api.login(LoginRequest(userName, password, "${Build.MANUFACTURER} ${Build.MODEL}", twoFactorCode))
+        } catch (e: HttpException) {
+            val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+            if (e.code() == 401 && body?.contains("requiresTwoFactor") == true)
+                throw TwoFactorRequired(if (twoFactorCode.isNullOrBlank()) "کد تأیید دومرحله‌ای را وارد کنید." else "کد تأیید دومرحله‌ای نادرست است.")
+            throw e
+        }
         store(res)
         lastUser = userName
         return res.user
@@ -128,6 +135,9 @@ class Session(context: Context) {
         }
     }
 }
+
+/** کاربر ورود دومرحله‌ای دارد؛ کد برنامه احراز هویت لازم است. */
+class TwoFactorRequired(message: String) : Exception(message)
 
 /** تبدیل خطاهای شبکه/سرور به پیام فارسی قابل نمایش. */
 fun Throwable.toUserMessage(): String = when (this) {

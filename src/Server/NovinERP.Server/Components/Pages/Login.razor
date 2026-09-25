@@ -5,7 +5,10 @@
 @using Microsoft.AspNetCore.Identity
 @using NovinERP.Infrastructure.Identity
 @using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.DataProtection
 @inject SignInManager<AppUser> SignInManager
+@inject TwoFactorService TwoFactor
+@inject IDataProtectionProvider Protection
 @inject UserManager<AppUser> UserManager
 @inject NavigationManager Nav
 @inject IWebHostEnvironment Env
@@ -37,19 +40,37 @@
         <div class="login-card">
             <h2>ورود به سامانه</h2>
             <div style="color:#64748b;font-size:.85rem">برای ادامه نام کاربری و رمز عبور خود را وارد کنید.</div>
-            <EditForm Model="Input" method="post" OnValidSubmit="LoginAsync" FormName="login" Enhance="false">
-                <DataAnnotationsValidator />
-                <label for="username">نام کاربری</label>
-                <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" autofocus dir="ltr" />
-                <label for="password">رمز عبور</label>
-                <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" dir="ltr" />
-                <div class="remember"><InputCheckbox id="remember" @bind-Value="Input.RememberMe" /><span>مرا به خاطر بسپار</span></div>
-                @if (_error is not null)
-                {
-                    <div class="error">@_error</div>
-                }
-                <button type="submit">ورود</button>
-            </EditForm>
+            @if (!ShowCodeStep)
+            {
+                <EditForm Model="Input" method="post" OnValidSubmit="LoginAsync" FormName="login" Enhance="false">
+                    <DataAnnotationsValidator />
+                    <label for="username">نام کاربری</label>
+                    <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" autofocus dir="ltr" />
+                    <label for="password">رمز عبور</label>
+                    <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" dir="ltr" />
+                    <div class="remember"><InputCheckbox id="remember" @bind-Value="Input.RememberMe" /><span>مرا به خاطر بسپار</span></div>
+                    @if (_error is not null)
+                    {
+                        <div class="error">@_error</div>
+                    }
+                    <button type="submit">ورود</button>
+                </EditForm>
+            }
+            else
+            {
+                <EditForm Model="Code" method="post" OnValidSubmit="VerifyAsync" FormName="login2fa" Enhance="false">
+                    <InputText type="hidden" @bind-Value="Code.Token" />
+                    <div style="font-size:.85rem;margin-top:12px">کد ۶ رقمی برنامه احراز هویت (یا یکی از کدهای بازیابی) را وارد کنید.</div>
+                    <label for="code">کد تأیید</label>
+                    <InputText id="code" @bind-Value="Code.Code" autocomplete="one-time-code" inputmode="numeric" autofocus dir="ltr" />
+                    @if (_error is not null)
+                    {
+                        <div class="error">@_error</div>
+                    }
+                    <button type="submit">تأیید و ورود</button>
+                    <a href="/login" style="display:block;text-align:center;margin-top:10px;font-size:.85rem">بازگشت</a>
+                </EditForm>
+            }
             @if (Env.IsDevelopment() || ShowDemo)
             {
                 <div class="hint">
@@ -64,7 +85,12 @@
 </div>
 
 @code {
-    [SupplyParameterFromForm] private LoginModel Input { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "login")] private LoginModel Input { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "login2fa")] private TwoFactorModel Code { get; set; } = new();
+    private bool _twoFactor;
+    // در رندر ایستا فرم ارسال‌شده باید در همان رندر اول وجود داشته باشد؛ بنابراین مرحله از روی توکن ارسالی تعیین می‌شود
+    private bool ShowCodeStep => _twoFactor || !string.IsNullOrEmpty(Code?.Token);
+    private ITimeLimitedDataProtector Protector => Protection.CreateProtector("NovinERP.Login.TwoFactor").ToTimeLimitedDataProtector();
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     [Inject] private IConfiguration Config { get; set; } = default!;
     private string? _error;
@@ -78,16 +104,63 @@
             _error = "نام کاربری یا رمز عبور نادرست است.";
             return;
         }
-        var result = await SignInManager.PasswordSignInAsync(user, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+        var result = await SignInManager.CheckPasswordSignInAsync(user, Input.Password, lockoutOnFailure: true);
         if (result.Succeeded)
         {
-            user.LastLoginAt = DateTime.UtcNow;
-            await UserManager.UpdateAsync(user);
-            var target = string.IsNullOrEmpty(ReturnUrl) || !ReturnUrl.StartsWith('/') || ReturnUrl.StartsWith("//") ? "/" : ReturnUrl;
-            Nav.NavigateTo(target, forceLoad: true);
+            if (await UserManager.GetTwoFactorEnabledAsync(user))
+            {
+                // مرحله دوم: شناسه کاربر در توکن امضاشده ۵ دقیقه‌ای (بدون نگهداری وضعیت در سرور)
+                Code = new TwoFactorModel { Token = Protector.Protect($"{user.Id}|{(Input.RememberMe ? 1 : 0)}", TimeSpan.FromMinutes(5)) };
+                _twoFactor = true;
+                return;
+            }
+            await CompleteAsync(user, Input.RememberMe);
             return;
         }
         _error = result.IsLockedOut ? "حساب شما به دلیل تلاش‌های ناموفق متعدد موقتاً قفل شد. ۱۰ دقیقه بعد تلاش کنید." : "نام کاربری یا رمز عبور نادرست است.";
+    }
+
+    private async Task VerifyAsync()
+    {
+        string payload;
+        try
+        {
+            payload = Protector.Unprotect(Code.Token ?? "");
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            _error = "مهلت ورود به پایان رسید؛ دوباره نام کاربری و رمز عبور را وارد کنید.";
+            Code = new TwoFactorModel();
+            _twoFactor = false;
+            return;
+        }
+        var parts = payload.Split('|');
+        var user = await UserManager.FindByIdAsync(parts[0]);
+        _twoFactor = true;
+        if (user is null || !user.IsActive) { _error = "ورود ناموفق بود."; return; }
+        if (await UserManager.IsLockedOutAsync(user)) { _error = "حساب شما به دلیل تلاش‌های ناموفق موقتاً قفل شده است."; return; }
+        if (!await TwoFactor.VerifyLoginCodeAsync(user, Code.Code))
+        {
+            _error = await UserManager.IsLockedOutAsync(user) ? "حساب شما به دلیل تلاش‌های ناموفق موقتاً قفل شد." : "کد تأیید نادرست است.";
+            Code.Code = "";
+            return;
+        }
+        await CompleteAsync(user, parts.Length > 1 && parts[1] == "1");
+    }
+
+    private async Task CompleteAsync(AppUser user, bool remember)
+    {
+        await SignInManager.SignInAsync(user, remember);
+        user.LastLoginAt = DateTime.UtcNow;
+        await UserManager.UpdateAsync(user);
+        var target = string.IsNullOrEmpty(ReturnUrl) || !ReturnUrl.StartsWith('/') || ReturnUrl.StartsWith("//") ? "/" : ReturnUrl;
+        Nav.NavigateTo(target, forceLoad: true);
+    }
+
+    private sealed class TwoFactorModel
+    {
+        public string? Token { get; set; }
+        public string? Code { get; set; }
     }
 
     private sealed class LoginModel
