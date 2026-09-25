@@ -94,4 +94,27 @@ public static class FinanceEndpoints
             .RequireAuthorization(Permissions.Finance.Post).WithSummary("صدور سند حسابداری تراکنش‌های انبار تا تاریخ");
         return api;
     }
+
+    /// <summary>برچسب بارکد/QR: خروجی PDF، ZPL و ارسال مستقیم به چاپگر حرارتی شبکه‌ای.</summary>
+    public static RouteGroupBuilder MapLabelEndpoints(this RouteGroupBuilder api)
+    {
+        var g = api.MapGroup("/labels").WithTags("برچسب و بارکد").RequireAuthorization();
+        g.MapGet("/templates", () => Infrastructure.Labels.LabelService.Templates);
+        g.MapGet("/printers", (Infrastructure.Labels.LabelService s, CancellationToken ct) => s.PrintersAsync(ct));
+        g.MapPut("/printers", async ([FromBody] List<LabelPrinterDto> printers, Infrastructure.Labels.LabelService s, CancellationToken ct) =>
+        {
+            await s.SavePrintersAsync(printers, ct);
+            return OperationResult.Ok("چاپگرهای برچسب ذخیره شد.");
+        }).RequireAuthorization(Permissions.Administration.Settings);
+        g.MapPost("/pdf", async ([FromBody] LabelRequest r, Infrastructure.Labels.LabelService s, CancellationToken ct) =>
+            Results.File(s.Pdf(await s.LoadAsync(r.Kind, r.Ids, ct), r.Template, r.Symbology, r.Copies), "application/pdf", $"labels-{r.Kind}.pdf"))
+            .WithSummary("فایل PDF برچسب‌ها (متن کامل فارسی)");
+        g.MapPost("/zpl", async ([FromBody] LabelRequest r, Infrastructure.Labels.LabelService s, CancellationToken ct) =>
+            Results.Text(Infrastructure.Labels.LabelService.Zpl(await s.LoadAsync(r.Kind, r.Ids, ct), r.Template, r.Symbology, r.Copies), "text/plain"))
+            .WithSummary("فرمان ZPL برای چاپگرهای Zebra");
+        g.MapPost("/print", async ([FromBody] LabelRequest r, Infrastructure.Labels.LabelService s, CancellationToken ct) =>
+            OperationResult.Ok($"{await s.PrintAsync(r, ct)} برچسب به چاپگر ارسال شد."))
+            .WithSummary("ارسال مستقیم به چاپگر برچسب تعریف‌شده");
+        return api;
+    }
 }

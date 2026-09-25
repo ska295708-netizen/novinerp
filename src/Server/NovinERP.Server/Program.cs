@@ -235,6 +235,7 @@ api.MapQualityMaintenanceEndpoints();
 api.MapIIoTEndpoints();
 api.MapDataEndpoints();
 api.MapFinanceEndpoints();
+api.MapLabelEndpoints();
 
 app.MapAccountEndpoints();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

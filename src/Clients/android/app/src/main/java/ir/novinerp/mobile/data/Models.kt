@@ -215,6 +215,15 @@ data class Telemetry(val tagId: String, val deviceId: String, val machineId: Str
 @Serializable
 data class MachineStateChanged(val machineId: String, val state: String, val stateTitle: String, val since: String, val totalCount: Long)
 
+@Serializable
+data class LabelPrinter(val name: String, val address: String)
+
+@Serializable
+data class LabelRequest(
+    val kind: String, val ids: List<String>, val template: String = "medium", val symbology: String = "qr", val copies: Int = 1,
+    val printer: String? = null
+)
+
 /** نام مجوزها (هم‌نام با NovinERP.Contracts.Permissions). */
 object Perm {
     const val DashboardView = "Dashboard.View"

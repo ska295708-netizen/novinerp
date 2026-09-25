@@ -1,0 +1,209 @@
+@page "/labels"
+@attribute [Authorize]
+@using NovinERP.Infrastructure.Labels
+@inject LabelService Labels
+@inject NovinERP.Application.Data.EntityCrudService Crud
+@inject NovinERP.Application.Data.EntityRegistry Registry
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+@inject ISnackbar Snackbar
+
+<PageTitle>چاپ برچسب و بارکد | نوین ERP</PageTitle>
+<PageHeader Title="چاپ برچسب و بارکد" Icon="@Icons.Material.Filled.QrCode2"
+            Subtitle="برچسب QR، Code128 و DataMatrix برای کالا، بچ، انبار، محل انبار، کارت همراه تولید و برچسب دارایی ماشین — PDF برای هر چاپگر و ZPL برای چاپگرهای حرارتی Zebra" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" lg="5">
+        <MudPaper Class="card pa-4">
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <MudSelect T="string" Value="_kind" ValueChanged="KindChanged" Label="نوع برچسب" Variant="Variant.Outlined">
+                        @foreach (var k in Kinds) { <MudSelectItem Value="@k.Key">@k.Title</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12">
+                    <LookupField Route="@Kinds.First(k => k.Key == _kind).Route" Value="_pick" ValueChanged="AddAsync" Label="افزودن مورد (جستجو)" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudChipSet T="Guid" AllClosable="true" OnClose="@(chip => { _selected.RemoveAll(s => s.Id == chip.Value); })">
+                        @foreach (var s in _selected) { <MudChip T="Guid" Value="s.Id" Text="@s.Text" Size="Size.Small" /> }
+                    </MudChipSet>
+                    @if (_selected.Count == 0) { <MudText Typo="Typo.caption">هنوز موردی انتخاب نشده است.</MudText> }
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" @bind-Value="_template" Label="اندازه" Variant="Variant.Outlined">
+                        @foreach (var t in LabelService.Templates) { <MudSelectItem Value="@t.Key">@t.Title</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" @bind-Value="_symbology" Label="نوع بارکد" Variant="Variant.Outlined">
+                        <MudSelectItem Value="@("qr")">QR Code</MudSelectItem>
+                        <MudSelectItem Value="@("code128")">Code 128 (بارکد خطی)</MudSelectItem>
+                        <MudSelectItem Value="@("datamatrix")">DataMatrix</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6"><MudNumericField T="int" @bind-Value="_copies" Label="تعداد نسخه از هر مورد" Variant="Variant.Outlined" Min="1" Max="100" /></MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" @bind-Value="_printer" Label="چاپگر شبکه‌ای (ZPL)" Variant="Variant.Outlined" Disabled="_printers.Count == 0"
+                               HelperText="@(_printers.Count == 0 ? "چاپگری تعریف نشده است" : null)">
+                        @foreach (var p in _printers) { <MudSelectItem Value="@p.Name">@p.Name (@p.Address)</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+            <div class="d-flex gap-2 flex-wrap mt-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Preview" OnClick="PreviewAsync" Disabled="_selected.Count == 0">پیش‌نمایش</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PictureAsPdf" OnClick="DownloadPdfAsync" Disabled="_selected.Count == 0">دانلود PDF</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Code" OnClick="DownloadZplAsync" Disabled="_selected.Count == 0">دانلود ZPL</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync" Disabled="@(_selected.Count == 0 || _printer is null)">ارسال به چاپگر</MudButton>
+            </div>
+            <MudAlert Severity="MudSeverity.Info" Dense="true" Class="mt-3">
+                چاپگرهای Zebra حروف فارسی را متصل چاپ نمی‌کنند؛ در خروجی ZPL فقط کد، اعداد و تاریخ درج می‌شود. برای برچسب با متن کامل فارسی از PDF استفاده کنید.
+            </MudAlert>
+        </MudPaper>
+
+        @if (User.HasPermission(Permissions.Administration.Settings))
+        {
+            <MudPaper Class="card pa-4 mt-3">
+                <div class="card-title mb-2">چاپگرهای برچسب (مدیر سیستم)</div>
+                @foreach (var p in _editPrinters)
+                {
+                    <div class="d-flex gap-2 align-center mb-2">
+                        <MudTextField T="string" @bind-Value="p.Name" Label="نام" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" @bind-Value="p.Address" Label="آدرس (IP:پورت)" Placeholder="192.168.1.50:9100" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => _editPrinters.Remove(p))" />
+                    </div>
+                }
+                <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _editPrinters.Add(new()))">چاپگر جدید</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePrintersAsync">ذخیره</MudButton>
+            </MudPaper>
+        }
+    </MudItem>
+    <MudItem xs="12" lg="7">
+        <MudPaper Class="card pa-2" Style="height:78vh">
+            @if (!_hasPreview)
+            {
+                <div class="d-flex align-center justify-center mud-text-secondary" style="height:100%">پیش‌نمایش برچسب‌ها اینجا نمایش داده می‌شود.</div>
+            }
+            <iframe id="label-preview" style="width:100%;height:100%;border:0;display:@(_hasPreview ? "block" : "none")" title="پیش‌نمایش برچسب"></iframe>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private sealed record KindInfo(string Key, string Title, string Route);
+    private sealed class EditPrinter { public string Name = ""; public string Address = ""; }
+    private static readonly KindInfo[] Kinds =
+    [
+        new("item", "کالا / محصول", "items"), new("lot", "بچ / لات", "lots"), new("warehouse", "انبار", "warehouses"),
+        new("location", "محل انبار", "storage-locations"), new("workorder", "کارت همراه دستور کار", "work-orders"), new("machine", "برچسب دارایی ماشین", "machines")
+    ];
+
+    [SupplyParameterFromQuery] public string? Kind { get; set; }
+    [SupplyParameterFromQuery] public string? Ids { get; set; }
+
+    private string _kind = "item", _template = "medium", _symbology = "qr";
+    private string? _printer;
+    private bool _hasPreview;
+    private int _copies = 1;
+    private Guid? _pick;
+    private readonly List<LookupItem> _selected = [];
+    private List<LabelPrinterDto> _printers = [];
+    private List<EditPrinter> _editPrinters = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _printers = await Labels.PrintersAsync();
+        _printer = _printers.FirstOrDefault()?.Name;
+        _editPrinters = _printers.Select(p => new EditPrinter { Name = p.Name, Address = p.Address }).ToList();
+        if (Kinds.Any(k => k.Key == Kind)) _kind = Kind!;
+        foreach (var id in (Ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)) if (Guid.TryParse(id, out var g)) await AddAsync(g);
+    }
+
+    private void KindChanged(string kind)
+    {
+        _kind = kind;
+        _selected.Clear();
+        _hasPreview = false;
+    }
+
+    private async Task AddAsync(Guid? id)
+    {
+        _pick = null;
+        if (id is null || _selected.Any(s => s.Id == id)) return;
+        var d = Registry.ByRoute(Kinds.First(k => k.Key == _kind).Route);
+        var entity = d is null ? null : await Crud.FindAsync(d, id.Value.ToString());
+        _selected.Add(new LookupItem(id.Value, entity is null ? id.Value.ToString()[..8] : d!.DisplayText(entity)));
+    }
+
+    private LabelRequest Request => new(_kind, _selected.Select(s => s.Id).ToList(), _template, _symbology, _copies, _printer);
+
+    private async Task<byte[]?> PdfAsync()
+    {
+        try
+        {
+            return Labels.Pdf(await Labels.LoadAsync(_kind, Request.Ids), _template, _symbology, _copies);
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException or NovinERP.Application.Abstractions.NotFoundException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+            return null;
+        }
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (await PdfAsync() is not { } pdf) return;
+        _hasPreview = true;
+        StateHasChanged();
+        using var stream = new MemoryStream(pdf);
+        using var streamRef = new DotNetStreamReference(stream);
+        await Js.InvokeVoidAsync("novin.previewPdf", "label-preview", streamRef);
+    }
+
+    private async Task DownloadPdfAsync()
+    {
+        if (await PdfAsync() is { } pdf) await Js.DownloadAsync($"labels-{_kind}.pdf", pdf, "application/pdf");
+    }
+
+    private async Task DownloadZplAsync()
+    {
+        try
+        {
+            var zpl = LabelService.Zpl(await Labels.LoadAsync(_kind, Request.Ids), _template, _symbology, _copies);
+            await Js.DownloadAsync($"labels-{_kind}.zpl", System.Text.Encoding.UTF8.GetBytes(zpl), "text/plain");
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+
+    private async Task PrintAsync()
+    {
+        try
+        {
+            var n = await Labels.PrintAsync(Request);
+            Snackbar.Add($"{n} برچسب به چاپگر «{_printer}» ارسال شد.", MudSeverity.Success);
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+
+    private async Task SavePrintersAsync()
+    {
+        try
+        {
+            await Labels.SavePrintersAsync(_editPrinters.Where(p => !string.IsNullOrWhiteSpace(p.Name)).Select(p => new LabelPrinterDto(p.Name.Trim(), p.Address.Trim())).ToList());
+            _printers = await Labels.PrintersAsync();
+            _printer ??= _printers.FirstOrDefault()?.Name;
+            Snackbar.Add("چاپگرها ذخیره شد.", MudSeverity.Success);
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+}

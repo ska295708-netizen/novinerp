@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -67,6 +68,8 @@ import ir.novinerp.mobile.NovinApp
 import ir.novinerp.mobile.data.AppJson
 import ir.novinerp.mobile.data.InventoryPostRequest
 import ir.novinerp.mobile.data.ItemScan
+import ir.novinerp.mobile.data.LabelPrinter
+import ir.novinerp.mobile.data.LabelRequest
 import ir.novinerp.mobile.data.LookupItem
 import ir.novinerp.mobile.data.Perm
 import ir.novinerp.mobile.ui.components.MessageBar
@@ -82,11 +85,16 @@ class ScannerViewModel(app: NovinApp) : BaseViewModel(app) {
         private set
     var warehouses by mutableStateOf<List<LookupItem>>(emptyList())
         private set
+    var printers by mutableStateOf<List<LabelPrinter>>(emptyList())
+        private set
     val canPost get() = session.can(Perm.InventoryPost)
     private var lastScanned: String? = null
 
     init {
-        launchSafe(showBusy = false) { warehouses = api.lookup("warehouses") }
+        launchSafe(showBusy = false) {
+            warehouses = api.lookup("warehouses")
+            printers = runCatching { api.labelPrinters() }.getOrDefault(emptyList())
+        }
     }
 
     fun onScanned(value: String) {
@@ -108,6 +116,14 @@ class ScannerViewModel(app: NovinApp) : BaseViewModel(app) {
             val body = AppJson.encodeToString(InventoryPostRequest.serializer(), request)
             if (send("تراکنش انبار ${it.code} (${qty.fmt(2)})", "api/v1/inventory/transactions", body) { key -> api.postInventory(request, key) })
                 item = api.scan(it.code)
+        }
+    }
+
+    /** چاپ برچسب کالای اسکن‌شده روی چاپگر حرارتی شبکه‌ای. */
+    fun printLabel(printer: String, copies: Int, symbology: String) {
+        val it = item ?: return
+        launchSafe {
+            info = api.printLabels(LabelRequest("item", listOf(it.itemId), "medium", symbology, copies, printer)).message
         }
     }
 
@@ -171,7 +187,32 @@ fun ScannerScreen() {
                     }
                 }
             }
+            if (vm.printers.isNotEmpty()) item { PrintCard(vm) }
             if (vm.canPost) item { PostCard(vm) }
+        }
+    }
+}
+
+@Composable
+private fun PrintCard(vm: ScannerViewModel) {
+    var printer by remember { mutableStateOf(vm.printers.first().name) }
+    var copies by remember { mutableStateOf(1) }
+    var symbology by remember { mutableStateOf("qr") }
+    SectionCard(title = "چاپ برچسب") {
+        LookupDropdown("چاپگر", vm.printers.map { LookupItem(it.name, "${it.name} (${it.address})") }, LookupItem(printer, printer)) { printer = it.id }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            items(listOf("qr" to "QR", "code128" to "Code 128", "datamatrix" to "DataMatrix")) { (k, t) ->
+                FilterChip(selected = symbology == k, onClick = { symbology = k }, label = { Text(t) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("تعداد: ", Modifier.weight(1f))
+            IconButton(onClick = { if (copies > 1) copies-- }) { Text("−", style = MaterialTheme.typography.titleLarge) }
+            Text(copies.toDouble().fmt(0), fontWeight = FontWeight.Bold)
+            IconButton(onClick = { if (copies < 50) copies++ }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+        }
+        Button(onClick = { vm.printLabel(printer, copies, symbology) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Print, null); Text(" چاپ برچسب")
         }
     }
 }

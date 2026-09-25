@@ -27,6 +27,7 @@
     <!-- Import / export / reporting -->
     <PackageVersion Include="ClosedXML" Version="0.105.0" />
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
+    <PackageVersion Include="ZXing.Net" Version="0.16.11" />
     <PackageVersion Include="QuestPDF" Version="2026.9.0" />
     <!-- Industrial connectivity -->
     <PackageVersion Include="MQTTnet" Version="5.2.0.1603" />

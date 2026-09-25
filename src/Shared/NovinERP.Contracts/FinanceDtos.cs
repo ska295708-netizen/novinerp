@@ -63,3 +63,13 @@ public sealed record FiscalYearDto(Guid Id, string Name, DateTime StartDate, Dat
 public sealed record InventoryPostingResultDto(int Vouchers, int Transactions, decimal Amount);
 
 public sealed record ChequeActionRequest(string Action, Guid? TreasuryAccountId = null, DateTime? Date = null);
+
+// ======================= برچسب و بارکد =======================
+
+/// <param name="Kind">item | lot | warehouse | location | workorder | machine</param>
+/// <param name="Template">small (۵۰×۳۰) | medium (۷۰×۴۰) | large (۱۰۰×۶۰) | a4 (ورق ۲۴تایی)</param>
+/// <param name="Symbology">qr | code128 | datamatrix</param>
+public sealed record LabelRequest(string Kind, IReadOnlyList<Guid> Ids, string Template = "medium", string Symbology = "qr", int Copies = 1,
+    string? Printer = null);
+
+public sealed record LabelPrinterDto(string Name, string Address);

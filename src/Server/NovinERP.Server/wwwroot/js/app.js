@@ -12,6 +12,15 @@ window.novin = {
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
+    // پیش‌نمایش PDF در iframe با Blob URL (سازگار با همه مرورگرها و بدون محدودیت طول data URL)
+    previewPdf: async (iframeId, streamRef) => {
+        const frame = document.getElementById(iframeId);
+        if (!frame) return;
+        const blob = new Blob([await streamRef.arrayBuffer()], { type: 'application/pdf' });
+        if (frame.dataset.url) URL.revokeObjectURL(frame.dataset.url);
+        frame.dataset.url = URL.createObjectURL(blob);
+        frame.src = frame.dataset.url;
+    },
     toggleFullscreen: () => {
         if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
         else document.exitFullscreen?.();

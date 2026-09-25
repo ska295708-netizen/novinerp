@@ -58,6 +58,9 @@ interface NovinApi {
 
     @GET("api/v1/notifications") suspend fun notifications(): List<Notification>
 
+    @GET("api/v1/labels/printers") suspend fun labelPrinters(): List<LabelPrinter>
+    @POST("api/v1/labels/print") suspend fun printLabels(@Body request: LabelRequest): OperationResult
+
     /** ارسال عمومی برای صف آفلاین (بدنه JSON از پیش سریال‌شده). */
     @POST suspend fun postRaw(@Url url: String, @Body body: RequestBody, @Header(IDEMPOTENCY) key: String): Response<ResponseBody>
 
