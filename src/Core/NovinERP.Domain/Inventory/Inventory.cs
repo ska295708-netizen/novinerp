@@ -144,6 +144,10 @@ public class InventoryTransaction : AuditableEntity
     [MaxLength(500), Display(Name = "شرح")]
     public string? Remarks { get; set; }
 
+    /// <summary>سند حسابداری که این تراکنش در آن ثبت شده است (خالی یعنی هنوز به حسابداری منتقل نشده).</summary>
+    [Display(Name = "سند حسابداری"), HiddenInGrid]
+    public Guid? JournalEntryId { get; set; }
+
     public decimal TotalCost => Quantity * UnitCost;
 }
 

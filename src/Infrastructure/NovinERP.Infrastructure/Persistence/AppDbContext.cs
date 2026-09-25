@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NovinERP.Application.Abstractions;
 using NovinERP.Domain.Common;
+using NovinERP.Domain.Finance;
 using NovinERP.Domain.Engineering;
 using NovinERP.Domain.HR;
 using NovinERP.Domain.IIoT;
@@ -44,7 +45,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         (typeof(WorkOrderOperation), typeof(WorkOrder)), (typeof(WorkOrderMaterial), typeof(WorkOrder)),
         (typeof(InspectionMeasurement), typeof(Inspection)), (typeof(QualityCharacteristic), typeof(InspectionPlan)),
         (typeof(DeviceTag), typeof(Device)), (typeof(RecipeParameter), typeof(Recipe)), (typeof(MrpSuggestion), typeof(MrpRun)),
-        (typeof(CalendarHoliday), typeof(WorkCalendar)), (typeof(StockCountLine), typeof(StockCount)), (typeof(EmployeeSkill), typeof(Employee))
+        (typeof(CalendarHoliday), typeof(WorkCalendar)), (typeof(StockCountLine), typeof(StockCount)), (typeof(EmployeeSkill), typeof(Employee)),
+        (typeof(JournalLine), typeof(JournalEntry)), (typeof(InvoiceLine), typeof(Invoice)), (typeof(PaymentAllocation), typeof(Payment))
     ];
 
     public DbSet<Site> Sites => Set<Site>();
@@ -76,6 +78,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<StockCount> StockCounts => Set<StockCount>();
     public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<FiscalYear> FiscalYears => Set<FiscalYear>();
+    public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
+    public DbSet<JournalLine> JournalLines => Set<JournalLine>();
+    public DbSet<TreasuryAccount> TreasuryAccounts => Set<TreasuryAccount>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
     public DbSet<SalesOrderLine> SalesOrderLines => Set<SalesOrderLine>();
     public DbSet<DemandForecast> DemandForecasts => Set<DemandForecast>();
     public DbSet<PurchaseRequest> PurchaseRequests => Set<PurchaseRequest>();
@@ -183,6 +194,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         b.Entity<InspectionMeasurement>().HasIndex(x => new { x.CharacteristicId, x.MeasuredAt });
         b.Entity<RemoteCommandExecution>().HasIndex(x => x.RequestedAt);
         b.Entity<MrpSuggestion>().HasIndex(x => x.MrpRunId);
+        b.Entity<Account>().HasIndex(x => x.SystemKey);
+        b.Entity<JournalEntry>().HasIndex(x => new { x.Status, x.DocumentDate });
+        b.Entity<JournalEntry>().HasIndex(x => new { x.Source, x.SourceId });
+        b.Entity<JournalLine>().HasIndex(x => new { x.AccountId, x.JournalEntryId });
+        b.Entity<JournalLine>().HasIndex(x => new { x.PartyType, x.PartyId });
+        b.Entity<Invoice>().HasIndex(x => new { x.Type, x.Status });
+        b.Entity<Invoice>().HasIndex(x => x.CustomerId);
+        b.Entity<Invoice>().HasIndex(x => x.SupplierId);
+        b.Entity<InventoryTransaction>().HasIndex(x => new { x.JournalEntryId, x.TransactionDate });
 
         // خصوصیات محاسباتی نگاشت نشوند
         b.Entity<Shift>().Ignore(x => x.NetHours);

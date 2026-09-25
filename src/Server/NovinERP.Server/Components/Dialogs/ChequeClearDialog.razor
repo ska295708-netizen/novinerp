@@ -1,0 +1,28 @@
+@inject NovinERP.Application.Finance.FinanceQueryService Query
+
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="Guid?" @bind-Value="_treasury" Label="واریز به / برداشت از حساب بانکی" Variant="Variant.Outlined">
+            @foreach (var t in _treasuries)
+            {
+                <MudSelectItem T="Guid?" Value="t.Id">@t.Name (@t.KindTitle)</MudSelectItem>
+            }
+        </MudSelect>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_treasury is null" OnClick="@(() => MudDialog.Close(DialogResult.Ok(_treasury!.Value)))">ثبت وصول</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    private List<TreasuryBalanceDto> _treasuries = [];
+    private Guid? _treasury;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _treasuries = await Query.TreasuryBalancesAsync();
+        _treasury = _treasuries.FirstOrDefault(t => t.Kind == "Bank")?.Id;
+    }
+}

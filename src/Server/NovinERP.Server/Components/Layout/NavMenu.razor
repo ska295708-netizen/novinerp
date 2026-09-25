@@ -70,6 +70,15 @@
                 <MudNavLink Href="/data/recipes" Icon="@Icons.Material.Filled.MenuBook">دستورالعمل‌ها (Recipe)</MudNavLink>
             </MudNavGroup>
         }
+        @if (Can(Permissions.Finance.View))
+        {
+            <MudNavGroup Title="حسابداری و مالی" Icon="@Icons.Material.Filled.AccountBalance">
+                <MudNavLink Href="/finance" Icon="@Icons.Material.Filled.Insights">داشبورد و اسناد مالی</MudNavLink>
+                <MudNavLink Href="/data/accounts" Icon="@Icons.Material.Filled.AccountTree">کدینگ حساب‌ها</MudNavLink>
+                <MudNavLink Href="/data/treasury-accounts" Icon="@Icons.Material.Filled.Savings">صندوق و بانک</MudNavLink>
+                <MudNavLink Href="/data/fiscal-years" Icon="@Icons.Material.Filled.DateRange">سال‌های مالی</MudNavLink>
+            </MudNavGroup>
+        }
         @if (Can(Permissions.Reports.View))
         {
             <MudNavLink Href="/reports" Icon="@Icons.Material.Filled.Assessment">مرکز گزارش‌ها</MudNavLink>

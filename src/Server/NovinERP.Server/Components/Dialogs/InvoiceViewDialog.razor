@@ -1,0 +1,52 @@
+@inject NovinERP.Application.Finance.InvoiceService Invoices
+@inject IDialogService Dialogs
+
+<MudDialog>
+    <DialogContent>
+        @if (_i is null)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            var h = _i.Header;
+            <div class="d-flex gap-4 flex-wrap mb-3" style="font-size:.85rem">
+                <span>@h.TypeTitle — <b>@h.Party</b></span>
+                <span>تاریخ: <b>@Fmt.Date(h.Date)</b></span>
+                <span>سررسید: <b>@Fmt.Date(h.DueDate)</b></span>
+                <span>وضعیت: <b>@h.StatusTitle</b></span>
+                @if (h.OrderNumber is not null) { <span>سفارش: <b>@h.OrderNumber</b></span> }
+                @if (_i.MoveInventory) { <span>انبار: <b>@_i.Warehouse</b></span> }
+            </div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <thead><tr><th>#</th><th>کد</th><th>شرح</th><th>مقدار</th><th>فی</th><th>تخفیف ٪</th><th>مالیات</th><th>مبلغ</th></tr></thead>
+                <tbody>
+                    @foreach (var l in _i.Lines)
+                    {
+                        <tr><td>@l.LineNo</td><td>@l.ItemCode</td><td>@l.Description</td><td class="num">@Fmt.N(l.Quantity)</td><td class="num">@Fmt.Money(l.UnitPrice)</td>
+                            <td class="num">@Fmt.N(l.DiscountPercent)</td><td class="num">@Fmt.Money(l.Tax)</td><td class="num">@Fmt.Money(l.Total)</td></tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            <div class="d-flex gap-4 justify-end mt-2" style="font-size:.9rem">
+                <span>جمع: <b>@Fmt.Money(h.SubTotal)</b></span><span>تخفیف: <b>@Fmt.Money(h.Discount)</b></span>
+                <span>مالیات و عوارض: <b>@Fmt.Money(h.Tax)</b></span><span>مبلغ کل: <b>@Fmt.Money(h.Total)</b></span>
+                <span>تسویه‌شده: <b>@Fmt.Money(h.Paid)</b></span><span>مانده: <b style="color:#dc2626">@Fmt.Money(h.Open)</b></span>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_i?.JournalEntryId is { } j)
+        {
+            <MudButton StartIcon="@Icons.Material.Filled.ReceiptLong" OnClick="@(() => Dialogs.ShowAsync<JournalViewDialog>("سند حسابداری فاکتور", new DialogParameters { ["JournalId"] = j }, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true }))">سند حسابداری</MudButton>
+        }
+        <MudButton OnClick="() => MudDialog.Close()">بستن</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid InvoiceId { get; set; }
+    private InvoiceDetailDto? _i;
+    protected override async Task OnInitializedAsync() => _i = await Invoices.GetAsync(InvoiceId);
+}

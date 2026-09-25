@@ -102,6 +102,14 @@ public static class Permissions
         public const string Configure = "RemoteControl.Configure";
     }
 
+    public static class Finance
+    {
+        public const string View = "Finance.View";
+        public const string Edit = "Finance.Edit";
+        public const string Post = "Finance.Post";
+        public const string Close = "Finance.Close";
+    }
+
     public static class Reports
     {
         public const string View = "Reports.View";
@@ -139,7 +147,7 @@ public static class Permissions
         ["Sales"] = "فروش", ["Purchasing"] = "خرید", ["Quality"] = "کیفیت",
         ["Maintenance"] = "نگهداری و تعمیرات", ["IIoT"] = "اینترنت اشیای صنعتی",
         ["RemoteControl"] = "کنترل از راه دور", ["Reports"] = "گزارش‌ها", ["HR"] = "نیروی انسانی",
-        ["Integration"] = "یکپارچه‌سازی", ["Admin"] = "مدیریت سیستم",
+        ["Integration"] = "یکپارچه‌سازی", ["Admin"] = "مدیریت سیستم", ["Finance"] = "حسابداری و مالی",
 
         ["View"] = "مشاهده", ["Edit"] = "ویرایش", ["Delete"] = "حذف", ["Create"] = "ایجاد",
         ["Approve"] = "تأیید", ["Release"] = "آزادسازی", ["Report"] = "ثبت گزارش", ["Close"] = "بستن",
@@ -195,5 +203,6 @@ public static class SystemRoles
     public const string QualityInspector = "بازرس کیفیت";
     public const string MaintenanceTech = "تکنسین تعمیرات";
     public const string Warehouse = "انباردار";
+    public const string Accountant = "حسابدار";
     public const string Viewer = "بیننده";
 }

@@ -136,3 +136,6 @@ body { margin: 0; }
 .w-100 { width: 100%; }
 @media print { .mud-appbar, .mud-drawer, .no-print { display: none !important; } .mud-main-content { padding: 0 !important; } }
 h1:focus, h1:focus-visible { outline: none; }
+
+/* دکمه بستن دیالوگ در چیدمان راست‌به‌چپ سمت چپ عنوان قرار گیرد */
+.mud-dialog .mud-dialog-title .mud-button-close { right: auto !important; left: 8px; }

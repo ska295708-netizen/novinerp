@@ -69,7 +69,9 @@ public sealed class NumberingService(IAppDbContext db)
     {
         ["WorkOrder"] = "WO", ["SalesOrder"] = "SO", ["PurchaseOrder"] = "PO", ["PurchaseRequest"] = "PR",
         ["Inventory"] = "IT", ["Inspection"] = "QC", ["Ncr"] = "NCR", ["Capa"] = "CAPA",
-        ["Maintenance"] = "MO", ["Lot"] = "LOT", ["StockCount"] = "SC", ["Eco"] = "ECO"
+        ["Maintenance"] = "MO", ["Lot"] = "LOT", ["StockCount"] = "SC", ["Eco"] = "ECO",
+        ["Journal"] = "JV", ["SalesInvoice"] = "SI", ["PurchaseInvoice"] = "PI", ["SalesReturn"] = "SR", ["PurchaseReturn"] = "PRT",
+        ["Receipt"] = "RC", ["Payment"] = "PY"
     };
 
     public async Task<string> NextAsync(string documentType, CancellationToken ct = default)

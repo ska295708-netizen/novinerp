@@ -1,0 +1,40 @@
+@inject NovinERP.Application.Finance.FinanceQueryService Query
+
+<MudDialog>
+    <DialogContent>
+        @if (_j is null)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <div class="d-flex gap-4 flex-wrap mb-2" style="font-size:.85rem">
+                <span>تاریخ: <b>@Fmt.Date(_j.Header.Date)</b></span>
+                <span>منبع: <b>@_j.Header.SourceTitle</b></span>
+                <span>وضعیت: <b>@_j.Header.StatusTitle</b></span>
+                <span>ثبت‌کننده: <b>@_j.Header.CreatedBy</b></span>
+                @if (_j.Header.PostedBy is not null) { <span>قطعی‌کننده: <b>@_j.Header.PostedBy</b></span> }
+            </div>
+            <div class="mb-2">@_j.Header.Description</div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <thead><tr><th>#</th><th>کد</th><th>حساب</th><th>طرف حساب</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th></tr></thead>
+                <tbody>
+                    @foreach (var l in _j.Lines)
+                    {
+                        <tr><td>@l.LineNo</td><td>@l.AccountCode</td><td>@l.AccountName</td><td>@l.Party</td><td>@l.Description</td>
+                            <td class="num">@(l.Debit > 0 ? Fmt.Money(l.Debit) : "")</td><td class="num">@(l.Credit > 0 ? Fmt.Money(l.Credit) : "")</td></tr>
+                    }
+                    <tr><td colspan="5"><b>جمع</b></td><td class="num"><b>@Fmt.Money(_j.Header.TotalDebit)</b></td><td class="num"><b>@Fmt.Money(_j.Header.TotalCredit)</b></td></tr>
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions><MudButton OnClick="() => MudDialog.Close()">بستن</MudButton></DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid JournalId { get; set; }
+    private JournalDetailDto? _j;
+    protected override async Task OnInitializedAsync() => _j = await Query.JournalAsync(JournalId);
+}

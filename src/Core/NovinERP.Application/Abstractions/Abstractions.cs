@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NovinERP.Contracts;
 using NovinERP.Domain.Engineering;
+using NovinERP.Domain.Finance;
 using NovinERP.Domain.HR;
 using NovinERP.Domain.IIoT;
 using NovinERP.Domain.Inventory;
@@ -54,6 +55,15 @@ public interface IAppDbContext
     DbSet<StockCountLine> StockCountLines { get; }
 
     DbSet<SalesOrder> SalesOrders { get; }
+    DbSet<Account> Accounts { get; }
+    DbSet<FiscalYear> FiscalYears { get; }
+    DbSet<JournalEntry> JournalEntries { get; }
+    DbSet<JournalLine> JournalLines { get; }
+    DbSet<TreasuryAccount> TreasuryAccounts { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<InvoiceLine> InvoiceLines { get; }
+    DbSet<Payment> Payments { get; }
+    DbSet<PaymentAllocation> PaymentAllocations { get; }
     DbSet<SalesOrderLine> SalesOrderLines { get; }
     DbSet<DemandForecast> DemandForecasts { get; }
     DbSet<PurchaseRequest> PurchaseRequests { get; }

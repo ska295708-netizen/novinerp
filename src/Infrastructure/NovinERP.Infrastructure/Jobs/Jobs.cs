@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -134,5 +135,20 @@ public sealed class BackupJob(IServiceScopeFactory scopes, IOptions<BackupOption
     {
         if (!options.Value.Enabled) return;
         await sp.GetRequiredService<BackupService>().BackupAsync(ct);
+    }
+}
+
+/// <summary>صدور خودکار سند حسابداری تراکنش‌های انبار روزهای گذشته (یک سند خلاصه برای هر روز).</summary>
+public sealed class InventoryPostingJob(IServiceScopeFactory scopes, IConfiguration config, ILogger<InventoryPostingJob> logger)
+    : PeriodicJob(scopes, logger)
+{
+    protected override TimeSpan Interval => TimeSpan.FromHours(1);
+    protected override TimeSpan InitialDelay => TimeSpan.FromMinutes(2);
+
+    protected override async Task RunAsync(IServiceProvider sp, CancellationToken ct)
+    {
+        if (!config.GetValue("Finance:AutoPostInventory", true)) return;
+        var result = await sp.GetRequiredService<NovinERP.Application.Finance.InventoryPostingService>().PostAsync(null, ct);
+        if (result.Vouchers > 0) logger.LogInformation("Inventory posting: {Vouchers} vouchers for {Count} transactions", result.Vouchers, result.Transactions);
     }
 }

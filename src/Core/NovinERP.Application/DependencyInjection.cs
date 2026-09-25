@@ -39,6 +39,12 @@ public static class DependencyInjection
         services.AddScoped<DataTransferService>();
         services.AddScoped<SearchService>();
         services.AddScoped<ReportService>();
+        services.AddScoped<Finance.LedgerService>();
+        services.AddScoped<Finance.FinanceSetupService>();
+        services.AddScoped<Finance.InvoiceService>();
+        services.AddScoped<Finance.PaymentService>();
+        services.AddScoped<Finance.InventoryPostingService>();
+        services.AddScoped<Finance.FinanceQueryService>();
 
         // ثبت خودکار همه گزارش‌ها
         foreach (var type in typeof(IReport).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IReport).IsAssignableFrom(t)))

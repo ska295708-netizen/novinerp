@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using NovinERP.Application.Abstractions;
 using NovinERP.Application.Common;
 using NovinERP.Application.Inventory;
+using NovinERP.Application.Finance;
+using NovinERP.Domain.Finance;
 using NovinERP.Application.Production;
 using NovinERP.Contracts;
 using NovinERP.Domain.Common;
@@ -29,7 +32,8 @@ namespace NovinERP.Infrastructure.Seed;
 /// (تولید پنکه رومیزی) با ماشین‌های شبیه‌سازی‌شده، تاریخچه ۱۴ روزه تولید، کیفیت، توقفات و انرژی.
 /// </summary>
 public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, RoleManager<AppRole> roles,
-    InventoryService inventory, NumberingService numbering, WorkOrderService workOrders, ILogger<DataSeeder> logger)
+    InventoryService inventory, NumberingService numbering, WorkOrderService workOrders, ILogger<DataSeeder> logger,
+    FinanceSetupService financeSetup, LedgerService ledger, InvoiceService invoices, PaymentService payments, InventoryPostingService inventoryPosting)
 {
     private readonly Random _rnd = new(1404);
 
@@ -40,7 +44,7 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
         [
             "Dashboard.*", "MasterData.View", "Engineering.*", "Production.*", "Planning.*", "Inventory.View", "Inventory.ViewCost",
             "Sales.View", "Purchasing.View", "Purchasing.Approve", "Quality.*", "Maintenance.View", "IIoT.View", "IIoT.AckAlarms",
-            "RemoteControl.View", "RemoteControl.Approve", "Reports.*", "HR.View", "Integration.View", "Admin.Audit"
+            "RemoteControl.View", "RemoteControl.Approve", "Reports.*", "HR.View", "Integration.View", "Admin.Audit", "Finance.View"
         ],
         [SystemRoles.Planner] =
         [
@@ -71,6 +75,11 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
         [
             "Dashboard.View", "Inventory.*", "MasterData.View", "Purchasing.View", "Sales.View", "Reports.View", "Reports.Export", "Integration.Import", "Integration.Export"
         ],
+        [SystemRoles.Accountant] =
+        [
+            "Dashboard.View", "Finance.*", "Sales.View", "Purchasing.View", "Inventory.View", "Inventory.ViewCost", "MasterData.View",
+            "Reports.View", "Reports.Export", "Integration.Import", "Integration.Export"
+        ],
         [SystemRoles.Viewer] =
         [
             "Dashboard.View", "MasterData.View", "Engineering.View", Perm.Production.View, "Planning.View", "Inventory.View", "Sales.View",
@@ -81,13 +90,73 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
     public async Task SeedAsync(bool demoData, string adminPassword, CancellationToken ct = default)
     {
         await SeedSecurityAsync(adminPassword, demoData);
+        await financeSetup.EnsureAsync(ct); // کدینگ حساب‌ها برای پایگاه‌داده‌های جدید و ارتقایافته
         if (await db.Sites.AnyAsync(ct)) return;
         await SeedBaseAsync(ct);
         if (demoData)
         {
             logger.LogInformation("Seeding demo factory data...");
             await SeedDemoAsync(ct);
+            await SeedFinanceDemoAsync(ct);
         }
+    }
+
+    /// <summary>داده‌های نمایشی حسابداری: سرمایه اولیه، اسناد انبار، فاکتور فروش و خرید، دریافت، چک و هزینه‌ها.</summary>
+    private async Task SeedFinanceDemoAsync(CancellationToken ct)
+    {
+        var bank = await ledger.AccountAsync(AccountKeys.Bank, ct);
+        var cash = await ledger.AccountAsync(AccountKeys.Cash, ct);
+        var capital = await ledger.AccountAsync(AccountKeys.Capital, ct);
+        var start = DateTime.UtcNow.AddDays(-20);
+        await ledger.CreateAsync(start, "سند افتتاحیه — آورده نقدی سهامداران", JournalSource.Opening, null,
+            [new(bank.Id, 30_000_000_000, 0, "موجودی حساب جاری"), new(cash.Id, 500_000_000, 0, "موجودی صندوق"), new(capital.Id, 0, 30_500_000_000, "سرمایه")], true, ct);
+
+        // اسناد انبار تا لحظه (موجودی اول دوره، مصرف و رسید تولید، ضایعات و ...)
+        await inventoryPosting.PostAsync(DateTime.UtcNow.AddMinutes(1), ct);
+
+        var whFg = await db.Warehouses.FirstAsync(w => w.Code == "WH-FG", ct);
+        var whRaw = await db.Warehouses.FirstAsync(w => w.Code == "WH-RM", ct);
+        var orders = await db.SalesOrders.OrderBy(o => o.Number).Take(3).ToListAsync(ct);
+        foreach (var so in orders)
+        {
+            var invoice = await invoices.FromOrderAsync(new InvoiceFromOrderRequest(so.Id, "Sales", true, whFg.Id), ct);
+            try
+            {
+                await invoices.PostAsync(invoice.Id, ct);
+            }
+            catch (BusinessException ex)
+            {
+                // موجودی کافی نیست: فاکتور بدون حواله انبار قطعی می‌شود
+                logger.LogInformation("Demo invoice {Number} posted without stock issue: {Message}", invoice.Number, ex.Message);
+                var draft = await db.Invoices.FirstAsync(i => i.Id == invoice.Id, ct);
+                draft.MoveInventory = false;
+                draft.WarehouseId = null;
+                await db.SaveChangesAsync(ct);
+                await invoices.PostAsync(invoice.Id, ct);
+            }
+        }
+        var po = await db.PurchaseOrders.OrderBy(o => o.Number).FirstOrDefaultAsync(ct);
+        if (po is not null) await invoices.FromOrderAsync(new InvoiceFromOrderRequest(po.Id, "Purchase", true, whRaw.Id, Post: true), ct);
+
+        var bankTreasury = await db.TreasuryAccounts.FirstAsync(t => t.Kind == TreasuryKind.Bank, ct);
+        var sales = await db.Invoices.Where(i => i.Type == InvoiceType.Sales && i.Status == InvoiceStatus.Posted).OrderBy(i => i.Number).ToListAsync(ct);
+        if (sales.Count > 0)
+            await payments.CreateAsync(new CreatePaymentRequest("Receipt", sales[0].CustomerId, null, Math.Round(sales[0].Total * 0.6m, 0), "BankTransfer",
+                bankTreasury.Id, Reference: "واریز شبا 1405-" + _rnd.Next(10000, 99999), Post: true), ct);
+        if (sales.Count > 1)
+            await payments.CreateAsync(new CreatePaymentRequest("Receipt", sales[1].CustomerId, null, sales[1].Total, "Cheque",
+                ChequeNumber: "۶۱۲۴۴۸" + _rnd.Next(100, 999), ChequeDueDate: DateTime.UtcNow.AddDays(20), ChequeBank: "بانک صادرات", Post: true), ct);
+        var purchase = await db.Invoices.Where(i => i.Type == InvoiceType.Purchase && i.Status == InvoiceStatus.Posted).FirstOrDefaultAsync(ct);
+        if (purchase is not null)
+            await payments.CreateAsync(new CreatePaymentRequest("Payment", null, purchase.SupplierId, Math.Round(purchase.Total * 0.4m, 0), "BankTransfer",
+                bankTreasury.Id, Post: true), ct);
+
+        var salaries = await db.Accounts.FirstAsync(a => a.Code == "5201", ct);
+        var energy = await db.Accounts.FirstAsync(a => a.Code == "5203", ct);
+        await ledger.CreateAsync(DateTime.UtcNow.AddDays(-2), "پرداخت حقوق و دستمزد ماه جاری", JournalSource.Manual, null,
+            [new(salaries.Id, 1_850_000_000, 0, "حقوق پرسنل تولید و اداری"), new(bank.Id, 0, 1_850_000_000)], true, ct);
+        await ledger.CreateAsync(DateTime.UtcNow.AddDays(-1), "قبض برق و گاز کارخانه", JournalSource.Manual, null,
+            [new(energy.Id, 365_000_000, 0, "برق صنعتی و گاز"), new(bank.Id, 0, 365_000_000)], false, ct);
     }
 
     private async Task SeedSecurityAsync(string adminPassword, bool demoUsers)
@@ -122,6 +191,7 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
         await EnsureUser("quality", "خانم حسینی (کنترل کیفیت)", "Quality@123", SystemRoles.QualityInspector);
         await EnsureUser("maint", "آقای نوری (تعمیرات)", "Maint@123", SystemRoles.MaintenanceTech);
         await EnsureUser("store", "آقای صادقی (انبار)", "Store@123", SystemRoles.Warehouse);
+        await EnsureUser("account", "خانم کاظمی (حسابداری)", "Account@123", SystemRoles.Accountant);
     }
 
     private async Task SeedBaseAsync(CancellationToken ct)
