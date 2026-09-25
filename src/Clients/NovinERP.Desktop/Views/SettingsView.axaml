@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NovinERP.Desktop.ViewModels"
+             x:Class="NovinERP.Desktop.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+    <StackPanel Spacing="12" MaxWidth="700" HorizontalAlignment="Right">
+        <TextBlock Text="تنظیمات و درباره" Classes="title" />
+        <Border Classes="card">
+            <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" >
+                <TextBlock Text="سرور:" Grid.Row="0" Margin="0,6" /><TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Server}" FlowDirection="LeftToRight" HorizontalAlignment="Right" Margin="0,6" />
+                <TextBlock Text="کاربر:" Grid.Row="1" Margin="0,6" /><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding User}" Margin="0,6" />
+                <TextBlock Text="نقش‌ها:" Grid.Row="2" Margin="0,6" /><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Roles}" Margin="0,6" />
+                <TextBlock Text="تعداد مجوزها:" Grid.Row="3" Margin="0,6" /><TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding PermissionCount}" Margin="0,6" />
+                <TextBlock Text="نسخه:" Grid.Row="4" Margin="0,6" /><TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Version}" Margin="0,6" />
+            </Grid>
+        </Border>
+        <Border Classes="card">
+            <TextBlock TextWrapping="Wrap" LineHeight="26"
+                       Text="نوین ERP — سامانه یکپارچه اتوماسیون تولید. نسخه دسکتاپ به صورت بلادرنگ (SignalR) به سرور متصل است و از همان API امن نسخه وب و اندروید استفاده می‌کند. برای تغییر سرور، از سامانه خارج و مجدداً وارد شوید." />
+        </Border>
+    </StackPanel>
+</UserControl>

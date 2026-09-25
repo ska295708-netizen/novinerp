@@ -594,6 +594,9 @@ public sealed class DataSeeder(AppDbContext db, UserManager<AppUser> users, Role
                     }
                 }
             }
+            energyTag.LastValue = Math.Round(energy, 3);
+            energyTag.LastValueAt = DateTime.UtcNow;
+            energyTag.LastQualityGood = true;
             wo.PlannedQty = wo.GoodQty + wo.ScrapQty;
             wo.LaborCost = Math.Round(op.ActualRunMinutes / 60 * 1_100_000, 0);
             wo.MachineCost = Math.Round(op.ActualRunMinutes / 60 * 2_500_000, 0);

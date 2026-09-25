@@ -226,7 +226,7 @@ public sealed class NovinApiClient : IDisposable
     public Task<List<TagHistoryPointDto>> GetTagHistoryAsync(Guid tagId, DateTime from, DateTime to, CancellationToken ct = default)
         => GetAsync<List<TagHistoryPointDto>>($"api/v1/iiot/tags/{tagId}/history?from={from:O}&to={to:O}", ct);
 
-    public Task<List<RemoteCommandDto>> GetRemoteCommandsAsync(Guid? machineId = null, CancellationToken ct = default) => GetAsync<List<RemoteCommandDto>>($"api/v1/remote/commands?machineId={machineId}", ct);
+    public Task<List<RemoteCommandDto>> GetRemoteCommandsAsync(Guid? machineId = null, CancellationToken ct = default) => GetAsync<List<RemoteCommandDto>>(machineId.HasValue ? $"api/v1/remote/commands?machineId={machineId}" : "api/v1/remote/commands", ct);
     public Task<CommandExecutionDto> ExecuteCommandAsync(ExecuteCommandRequest r, CancellationToken ct = default) => PostAsync<CommandExecutionDto>("api/v1/remote/execute", r, ct);
     public Task<List<CommandExecutionDto>> GetCommandLogAsync(CancellationToken ct = default) => GetAsync<List<CommandExecutionDto>>("api/v1/remote/executions", ct);
     public Task<CommandExecutionDto> ApproveCommandAsync(Guid executionId, bool approve, CancellationToken ct = default) => PostAsync<CommandExecutionDto>($"api/v1/remote/executions/{executionId}/{(approve ? "approve" : "reject")}", null, ct);

@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NovinERP.Desktop.ViewModels"
+             xmlns:c="using:NovinERP.Contracts"
+             x:Class="NovinERP.Desktop.Views.InventoryView"
+             x:DataType="vm:InventoryViewModel">
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="موجودی انبار" Classes="title" />
+                <TextBlock Text="{Binding Message}" Classes="subtitle" />
+            </StackPanel>
+            <TextBox Grid.Column="1" Text="{Binding ScanCode}" Watermark="اسکن بارکد / کد کالا / بچ" Width="240" Margin="6,0" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Content="اسکن" Command="{Binding ScanCommand}" IsDefault="True" VerticalAlignment="Center" />
+            <TextBox Grid.Column="3" Text="{Binding Search}" Watermark="فیلتر" Width="200" Margin="6,0" VerticalAlignment="Center" />
+            <Button Grid.Column="4" Content="بازخوانی" Command="{Binding LoadCommand}" VerticalAlignment="Center" />
+        </Grid>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding ScanResult}" Foreground="{StaticResource Brand}" FontWeight="Bold" Margin="0,0,0,8" TextWrapping="Wrap" />
+        <Border DockPanel.Dock="Top" Classes="card" Margin="0,0,0,12" IsVisible="{Binding CanPost}">
+            <WrapPanel>
+                <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" Width="160" Margin="4" />
+                <ComboBox ItemsSource="{Binding ItemChoices}" SelectedItem="{Binding PostItem}" Width="300" Margin="4" PlaceholderText="کالا">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="c:LookupItem"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <ComboBox ItemsSource="{Binding Warehouses}" SelectedItem="{Binding PostWarehouse}" Width="200" Margin="4" PlaceholderText="انبار">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="c:LookupItem"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <ComboBox ItemsSource="{Binding Warehouses}" SelectedItem="{Binding ToWarehouse}" Width="200" Margin="4" PlaceholderText="انبار مقصد (انتقال)">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="c:LookupItem"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <NumericUpDown Value="{Binding PostQty}" Minimum="0" Width="130" Margin="4" FormatString="0.##" />
+                <TextBox Text="{Binding Lot}" Watermark="بچ" Width="140" Margin="4" />
+                <Button Classes="primary" Content="ثبت تراکنش" Command="{Binding PostCommand}" Margin="4" />
+            </WrapPanel>
+        </Border>
+        <DataGrid ItemsSource="{Binding Items}" AutoGenerateColumns="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="کد" Binding="{Binding ItemCode}" x:DataType="c:StockBalanceDto" />
+                <DataGridTextColumn Header="نام کالا" Binding="{Binding ItemName}" x:DataType="c:StockBalanceDto" Width="*" />
+                <DataGridTextColumn Header="انبار" Binding="{Binding Warehouse}" x:DataType="c:StockBalanceDto" />
+                <DataGridTextColumn Header="بچ" Binding="{Binding Lot}" x:DataType="c:StockBalanceDto" />
+                <DataGridTextColumn Header="موجودی" Binding="{Binding Quantity, StringFormat='{}{0:#,0.##}'}" x:DataType="c:StockBalanceDto" />
+                <DataGridTextColumn Header="واحد" Binding="{Binding Uom}" x:DataType="c:StockBalanceDto" />
+                <DataGridTextColumn Header="ارزش" Binding="{Binding Value, StringFormat='{}{0:#,0}'}" x:DataType="c:StockBalanceDto" />
+                <DataGridCheckBoxColumn Header="زیر نقطه سفارش" Binding="{Binding BelowReorder}" x:DataType="c:StockBalanceDto" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

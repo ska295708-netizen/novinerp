@@ -46,7 +46,7 @@ public sealed class SimulatorConnector(Device device, IReadOnlyList<DeviceTag> t
         {
             if (st.Setpoint == 0) st.Setpoint = sp?.MaxValue * 0.9 ?? 200;
             if (st.Temperature < 30) st.Temperature = st.Setpoint * 0.97;
-            if (st.Energy == 0) st.Energy = st.Rnd.Next(20_000, 90_000);
+            if (st.Energy == 0) st.Energy = Tags.FirstOrDefault(t => t.Purpose == TagPurpose.Energy)?.LastValue ?? st.Rnd.Next(20_000, 90_000);
             var goodTag = Tags.FirstOrDefault(t => t.Purpose == TagPurpose.GoodCounter);
             if (st.Good == 0 && goodTag?.LastValue is > 0) st.Good = (long)goodTag.LastValue.Value;
             var scrapTag = Tags.FirstOrDefault(t => t.Purpose == TagPurpose.ScrapCounter);

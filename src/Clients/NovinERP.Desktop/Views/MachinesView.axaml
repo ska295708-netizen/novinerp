@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NovinERP.Desktop.ViewModels"
+             x:Class="NovinERP.Desktop.Views.MachinesView"
+             x:DataType="vm:MachinesViewModel">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <TextBlock Text="پایش زنده ماشین‌آلات" Classes="title" />
+            <TextBlock Text="به‌روزرسانی بلادرنگ از طریق SignalR" Classes="subtitle" />
+        </StackPanel>
+        <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Machines}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MachineTile">
+                        <Border Classes="card" Margin="8" Width="380" BorderThickness="0,6,0,0" BorderBrush="{Binding StateBrush}">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="17" />
+                                        <TextBlock Text="{Binding WorkCenter}" Classes="subtitle" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Background="{Binding StateBrush}" CornerRadius="12" Padding="12,4" VerticalAlignment="Top">
+                                        <TextBlock Text="{Binding StateTitle}" Foreground="White" FontWeight="Bold" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Text="{Binding Oee}" FontSize="22" FontWeight="Black" Foreground="{Binding OeeBrush}" />
+                                <TextBlock Text="{Binding WorkOrder}" />
+                                <ProgressBar Value="{Binding Progress}" Maximum="100" Height="8" />
+                                <TextBlock Text="{Binding Tags}" TextWrapping="Wrap" Classes="subtitle" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

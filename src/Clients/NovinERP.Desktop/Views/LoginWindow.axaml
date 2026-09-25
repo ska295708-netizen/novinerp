@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NovinERP.Desktop.Views.LoginWindow"
+        Title="ورود | نوین ERP" Width="960" Height="600" WindowStartupLocation="CenterScreen" CanResize="False"
+        Icon="/Assets/novinerp.ico">
+    <Grid ColumnDefinitions="1.1*,1*">
+        <Border Grid.Column="0" Padding="48">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                    <GradientStop Color="#0F172A" Offset="0" />
+                    <GradientStop Color="#1E3A8A" Offset="0.6" />
+                    <GradientStop Color="#4338CA" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <StackPanel VerticalAlignment="Center" Spacing="14">
+                <Image Source="/Assets/logo.png" Width="72" Height="72" HorizontalAlignment="Right" />
+                <TextBlock Text="نوین ERP" FontSize="38" FontWeight="Black" Foreground="White" />
+                <TextBlock Text="سامانه یکپارچه اتوماسیون تولید — نسخه دسکتاپ" FontSize="16" Foreground="#BFDBFE" />
+                <TextBlock TextWrapping="Wrap" Foreground="#E2E8F0" LineHeight="28" FontSize="14"
+                           Text="پایش زنده ماشین‌آلات، MES و ترمینال اپراتور، برنامه‌ریزی، انبار، کیفیت، نت، آلارم‌ها و کنترل از راه دور ایمن تجهیزات — متصل بلادرنگ به سرور مرکزی." />
+            </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Background="{DynamicResource PageBg}" Padding="48">
+            <StackPanel VerticalAlignment="Center" Spacing="10">
+                <TextBlock Text="ورود به سامانه" FontSize="24" FontWeight="Bold" />
+                <TextBlock Text="آدرس سرور" Classes="subtitle" Margin="0,10,0,0" />
+                <TextBox x:Name="ServerBox" FlowDirection="LeftToRight" Watermark="http://server:5080" />
+                <TextBlock Text="نام کاربری" Classes="subtitle" />
+                <TextBox x:Name="UserBox" FlowDirection="LeftToRight" />
+                <TextBlock Text="رمز عبور" Classes="subtitle" />
+                <TextBox x:Name="PasswordBox" PasswordChar="●" FlowDirection="LeftToRight" />
+                <TextBlock x:Name="ErrorText" Foreground="{StaticResource Danger}" TextWrapping="Wrap" IsVisible="False" />
+                <Button x:Name="LoginButton" Classes="primary" Content="ورود" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="44" Margin="0,12,0,0" IsDefault="True" />
+                <ProgressBar x:Name="Busy" IsIndeterminate="True" IsVisible="False" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
