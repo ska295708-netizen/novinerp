@@ -1,0 +1,50 @@
+<div class="machine-card" @onclick="@(() => Nav.NavigateTo($"/machines/{Machine.Id}"))">
+    <div class="state-bar" style="background:@Fmt.StateHex(Machine.State)"></div>
+    <div class="body">
+        <div class="d-flex justify-space-between align-center">
+            <div>
+                <div class="name">@Machine.Name</div>
+                <div class="meta">@Machine.Code · @Machine.WorkCenter</div>
+            </div>
+            <MudChip T="string" Size="Size.Small" Style="@($"background:{Fmt.StateHex(Machine.State)};color:#fff")">
+                <span class="state-dot @(Machine.State == "Running" ? "live" : "")" style="color:#fff;background:#fff;margin-left:6px"></span>@Machine.StateTitle
+            </MudChip>
+        </div>
+        <div class="meta mt-1">از @Fmt.Ago(Machine.StateSince) پیش @(Machine.ActiveAlarms > 0 ? $"· ⚠ {Machine.ActiveAlarms} آلارم" : "")</div>
+        @if (Machine.CurrentWorkOrder is not null)
+        {
+            <div class="mt-2" style="font-size:.8rem">
+                <b>@Machine.CurrentWorkOrder</b> — @Machine.CurrentItem
+                <MudProgressLinear Value="@(Machine.CurrentProgress ?? 0)" Color="Color.Primary" Rounded="true" Size="Size.Small" Class="mt-1" />
+            </div>
+        }
+        else
+        {
+            <div class="mt-2 meta">بدون دستور کار فعال</div>
+        }
+        <div class="oee-bars">
+            <div><div class="val" style="color:@Fmt.OeeHex(Machine.Oee)">@Fmt.Pct(Machine.Oee)</div><div class="lbl">OEE</div></div>
+            <div><div class="val">@Fmt.Pct(Machine.Availability)</div><div class="lbl">دسترسی</div></div>
+            <div><div class="val">@Fmt.Pct(Machine.Performance)</div><div class="lbl">عملکرد</div></div>
+            <div><div class="val">@Fmt.Pct(Machine.Quality)</div><div class="lbl">کیفیت</div></div>
+        </div>
+        @if (ShowTags && Machine.Tags.Count > 0)
+        {
+            <div class="tag-grid">
+                @foreach (var t in Machine.Tags.Where(t => t.Purpose is not ("GoodCounter" or "ScrapCounter" or "FaultCode" or "RunningState" or "Setpoint")).Take(6))
+                {
+                    <div class="tag-cell">
+                        <div class="t">@(t.DisplayName ?? t.Name)</div>
+                        <div class="v num">@Fmt.N(t.Value, 1) <small>@t.Unit</small></div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Parameter, EditorRequired] public MachineStatusDto Machine { get; set; } = default!;
+    [Parameter] public bool ShowTags { get; set; } = true;
+}

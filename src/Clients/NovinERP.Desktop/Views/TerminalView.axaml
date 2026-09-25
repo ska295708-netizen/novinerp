@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NovinERP.Desktop.ViewModels"
+             xmlns:v="using:NovinERP.Desktop.Views"
+             x:Class="NovinERP.Desktop.Views.TerminalView"
+             x:DataType="vm:TerminalViewModel">
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="ترمینال اپراتور" Classes="title" />
+                <TextBlock Text="{Binding Message}" Classes="subtitle" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Machines}" SelectedItem="{Binding Machine}" Width="300" FontSize="16" PlaceholderText="انتخاب ماشین / ایستگاه">
+                <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:MachineTile"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+        </Grid>
+        <Grid ColumnDefinitions="2*,1*" IsVisible="{Binding HasMachine}">
+            <StackPanel Spacing="12" Margin="0,0,12,0">
+                <Border Classes="card">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="{Binding Current.WorkOrder, FallbackValue='کاری در حال اجرا نیست'}" FontSize="22" FontWeight="Black" />
+                        <TextBlock Text="{Binding Current.Item}" FontSize="16" />
+                        <TextBlock Text="{Binding Current.Name}" Classes="subtitle" />
+                        <StackPanel Orientation="Horizontal" Spacing="40" Margin="0,8,0,0">
+                            <StackPanel><TextBlock Text="{Binding Current.GoodQty, StringFormat='{}{0:#,0}'}" FontSize="44" FontWeight="Black" Foreground="{StaticResource Success}" /><TextBlock Text="سالم" /></StackPanel>
+                            <StackPanel><TextBlock Text="{Binding Current.ScrapQty, StringFormat='{}{0:#,0}'}" FontSize="44" FontWeight="Black" Foreground="{StaticResource Danger}" /><TextBlock Text="ضایعات" /></StackPanel>
+                            <StackPanel><TextBlock Text="{Binding Current.PlannedQty, StringFormat='{}{0:#,0}'}" FontSize="44" FontWeight="Black" /><TextBlock Text="برنامه" /></StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <UniformGrid Columns="4">
+                    <Button Classes="success big" Content="▶ شروع" Command="{Binding OperationCommand}" CommandParameter="start" Margin="4" />
+                    <Button Classes="warning big" Content="⏸ توقف موقت" Command="{Binding OperationCommand}" CommandParameter="pause" Margin="4" />
+                    <Button Classes="primary big" Content="🔧 راه‌اندازی" Command="{Binding OperationCommand}" CommandParameter="setup" Margin="4" />
+                    <Button Classes="big" Content="✔ پایان عملیات" Command="{Binding OperationCommand}" CommandParameter="complete" Margin="4" />
+                </UniformGrid>
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="ثبت سریع تولید" FontWeight="Bold" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="سالم" VerticalAlignment="Center" /><NumericUpDown Value="{Binding Good}" Minimum="0" Width="160" FontSize="20" FormatString="0" />
+                            <TextBlock Text="ضایعات" VerticalAlignment="Center" /><NumericUpDown Value="{Binding Scrap}" Minimum="0" Width="160" FontSize="20" FormatString="0" />
+                            <Button Classes="primary" Content="ثبت" Command="{Binding ReportCommand}" FontSize="18" Padding="30,10" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="+1" Command="{Binding AddGoodCommand}" CommandParameter="1" FontSize="18" Padding="18,8" />
+                            <Button Content="+5" Command="{Binding AddGoodCommand}" CommandParameter="5" FontSize="18" Padding="18,8" />
+                            <Button Content="+10" Command="{Binding AddGoodCommand}" CommandParameter="10" FontSize="18" Padding="18,8" />
+                            <Button Content="+50" Command="{Binding AddGoodCommand}" CommandParameter="50" FontSize="18" Padding="18,8" />
+                            <Button Content="+100" Command="{Binding AddGoodCommand}" CommandParameter="100" FontSize="18" Padding="18,8" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="اعلام توقف (دلیل را انتخاب کنید)" FontWeight="Bold" />
+                            <Button Grid.Column="1" Classes="success" Content="پایان توقف" Command="{Binding EndDowntimeCommand}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding DowntimeReasons}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ReasonEntry">
+                                    <Button Content="{Binding Name}" Margin="4" Padding="16,12" FontSize="15" Classes="danger"
+                                            Command="{Binding $parent[UserControl].((vm:TerminalViewModel)DataContext).DowntimeCommand}" CommandParameter="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <Border Grid.Column="1" Classes="card">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="صف کار ماشین" FontWeight="Bold" Margin="0,0,0,8" />
+                    <ListBox ItemsSource="{Binding Queue}" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:QueueEntry">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding WorkOrder}" FontWeight="Bold" />
+                                        <TextBlock Text="{Binding Item}" />
+                                        <TextBlock Text="{Binding StatusTitle}" Classes="subtitle" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Classes="success" Content="شروع" VerticalAlignment="Center"
+                                            Command="{Binding $parent[UserControl].((vm:TerminalViewModel)DataContext).StartQueuedCommand}" CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>

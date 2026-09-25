@@ -1,0 +1,132 @@
+@using NovinERP.Application.Finance
+@inject PaymentService Payments
+@inject InvoiceService Invoices
+@inject FinanceQueryService Query
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" Value="_direction" ValueChanged="DirectionChangedAsync" Label="نوع" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("Receipt")">دریافت از مشتری</MudSelectItem>
+                    <MudSelectItem Value="@("Payment")">پرداخت به تأمین‌کننده</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="8">
+                @if (_direction == "Receipt") { <LookupField Route="customers" Value="_partyId" ValueChanged="PartyChangedAsync" Label="مشتری *" /> }
+                else { <LookupField Route="suppliers" Value="_partyId" ValueChanged="PartyChangedAsync" Label="تأمین‌کننده *" /> }
+            </MudItem>
+            <MudItem xs="12" sm="4"><MudNumericField T="decimal" @bind-Value="_amount" Label="مبلغ (ریال) *" Variant="Variant.Outlined" Format="#,0" Min="0" HideSpinButtons="true" /></MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" @bind-Value="_method" Label="روش" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("BankTransfer")">انتقال بانکی</MudSelectItem>
+                    <MudSelectItem Value="@("Card")">کارت</MudSelectItem>
+                    <MudSelectItem Value="@("Cash")">نقد</MudSelectItem>
+                    <MudSelectItem Value="@("Cheque")">چک</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_date" Label="تاریخ" Variant="Variant.Outlined" /></MudItem>
+            @if (_method == "Cheque")
+            {
+                <MudItem xs="12" sm="4"><MudTextField T="string" @bind-Value="_chequeNo" Label="شماره چک *" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_chequeDue" Label="سررسید چک *" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField T="string" @bind-Value="_chequeBank" Label="بانک" Variant="Variant.Outlined" /></MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="_treasury" Label="صندوق / بانک *" Variant="Variant.Outlined">
+                        @foreach (var t in _treasuries) { <MudSelectItem T="Guid?" Value="t.Id">@t.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_reference" Label="شماره پیگیری" Variant="Variant.Outlined" /></MudItem>
+            }
+        </MudGrid>
+
+        @if (_open.Count > 0)
+        {
+            <div class="card-title mt-4 mb-1">فاکتورهای باز (تسویه)</div>
+            <MudText Typo="Typo.caption">اگر فاکتوری انتخاب نشود، مبلغ به ترتیب قدیمی‌ترین سررسید تسویه می‌شود.</MudText>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <thead><tr><th></th><th>فاکتور</th><th>تاریخ</th><th>سررسید</th><th>مانده</th><th>مبلغ تسویه</th></tr></thead>
+                <tbody>
+                    @foreach (var a in _open)
+                    {
+                        <tr>
+                            <td><MudCheckBox T="bool" Value="a.Selected" ValueChanged="@(v => Toggle(a, v))" Dense="true" /></td>
+                            <td>@a.Invoice.Number</td><td>@Fmt.Date(a.Invoice.Date)</td>
+                            <td Style="@(a.Invoice.Overdue ? "color:#dc2626" : "")">@Fmt.Date(a.Invoice.DueDate)</td>
+                            <td class="num">@Fmt.Money(a.Invoice.Open)</td>
+                            <td>@if (a.Selected) { <MudNumericField T="decimal" @bind-Value="a.Amount" Variant="Variant.Outlined" Margin="Margin.Dense" Format="#,0" Max="a.Invoice.Open" HideSpinButtons="true" /> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => SaveAsync(false))" Disabled="!Valid">ذخیره پیش‌نویس</MudButton>
+        @if (User.HasPermission(Permissions.Finance.Post))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => SaveAsync(true))" Disabled="!Valid">ثبت و قطعی</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    private sealed class Alloc(InvoiceDto invoice) { public InvoiceDto Invoice = invoice; public bool Selected; public decimal Amount; }
+
+    private string _direction = "Receipt", _method = "BankTransfer";
+    private Guid? _partyId, _treasury;
+    private decimal _amount;
+    private DateTime? _date = DateTime.Today, _chequeDue = DateTime.Today.AddDays(30);
+    private string? _chequeNo, _chequeBank, _reference;
+    private List<TreasuryBalanceDto> _treasuries = [];
+    private List<Alloc> _open = [];
+
+    private bool Valid => _partyId.HasValue && _amount > 0 && (_method == "Cheque" ? !string.IsNullOrWhiteSpace(_chequeNo) && _chequeDue.HasValue : _treasury.HasValue)
+                          && _open.Where(a => a.Selected).Sum(a => a.Amount) <= _amount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _treasuries = await Query.TreasuryBalancesAsync();
+        _treasury = _treasuries.FirstOrDefault(t => t.Kind == "Bank")?.Id ?? _treasuries.FirstOrDefault()?.Id;
+    }
+
+    private async Task DirectionChangedAsync(string v) { _direction = v; _partyId = null; _open = []; await Task.CompletedTask; }
+
+    private async Task PartyChangedAsync(Guid? id)
+    {
+        _partyId = id;
+        _open = id is null ? [] : (await Invoices.ListAsync(_direction == "Receipt" ? "Sales" : "Purchase", null, id, true)).OrderBy(i => i.DueDate).Select(i => new Alloc(i)).ToList();
+        if (_amount == 0) _amount = _open.Sum(a => a.Invoice.Open);
+    }
+
+    private void Toggle(Alloc a, bool v)
+    {
+        a.Selected = v;
+        a.Amount = v ? Math.Min(a.Invoice.Open, Math.Max(0, _amount - _open.Where(x => x.Selected && x != a).Sum(x => x.Amount))) : 0;
+    }
+
+    private async Task SaveAsync(bool post)
+    {
+        try
+        {
+            DateTime Utc(DateTime? d) => NovinERP.Contracts.PersianDate.ToUtc((d ?? DateTime.Today).Date.AddHours(12));
+            var allocations = _open.Where(a => a.Selected && a.Amount > 0).Select(a => new AllocationInput(a.Invoice.Id, a.Amount)).ToList();
+            var p = await Payments.CreateAsync(new CreatePaymentRequest(_direction, _direction == "Receipt" ? _partyId : null, _direction == "Payment" ? _partyId : null,
+                _amount, _method, _method == "Cheque" ? null : _treasury, Utc(_date), _reference, _chequeNo, _method == "Cheque" ? Utc(_chequeDue) : null, _chequeBank,
+                null, allocations, post));
+            Snackbar.Add($"سند {p.Number} {(post ? "ثبت و قطعی" : "ذخیره")} شد.", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(p.Id));
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException or NovinERP.Application.Abstractions.NotFoundException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+}

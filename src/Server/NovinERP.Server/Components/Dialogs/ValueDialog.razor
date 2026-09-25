@@ -1,0 +1,18 @@
+<MudDialog>
+    <DialogContent>
+        <MudNumericField T="double" @bind-Value="_value" Label="@($"مقدار جدید {(Min.HasValue || Max.HasValue ? $"({Min} تا {Max})" : "")}")" Variant="Variant.Outlined" Min="@(Min ?? double.MinValue)" Max="@(Max ?? double.MaxValue)" Class="terminal-num" AutoFocus="true" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => MudDialog.Close(DialogResult.Ok(_value.ToString(System.Globalization.CultureInfo.InvariantCulture))))">ادامه</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public double? Min { get; set; }
+    [Parameter] public double? Max { get; set; }
+    private double _value;
+    protected override void OnInitialized() => _value = Max.HasValue && Min.HasValue ? Math.Round((Max.Value + Min.Value) / 2) : 0;
+}

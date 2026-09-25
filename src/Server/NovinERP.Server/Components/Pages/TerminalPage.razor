@@ -1,0 +1,245 @@
+@page "/terminal"
+@attribute [Authorize(Policy = Permissions.Production.Terminal)]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Dashboard.MachineMonitorService Monitor
+@inject NovinERP.Application.Production.WorkOrderService WorkOrders
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+@inject NavigationManager Nav
+
+<PageTitle>ترمینال اپراتور | نوین ERP</PageTitle>
+
+@if (_machine is null)
+{
+    <PageHeader Title="ترمینال اپراتور (Shop Floor)" Icon="@Icons.Material.Filled.TouchApp" Subtitle="ماشین/ایستگاه کاری خود را انتخاب کنید" />
+    <MudGrid Spacing="3">
+        @foreach (var m in _machines)
+        {
+            <MudItem xs="6" md="4" lg="3">
+                <MudButton FullWidth="true" Variant="Variant.Outlined" Class="terminal-btn" OnClick="() => SelectAsync(m.Id)" Style="@($"border:3px solid {Fmt.StateHex(m.State)};flex-direction:column")">
+                    <div style="font-size:1.2rem;font-weight:800">@m.Name</div>
+                    <div style="font-size:.85rem;color:@Fmt.StateHex(m.State)">@m.StateTitle</div>
+                </MudButton>
+            </MudItem>
+        }
+    </MudGrid>
+}
+else
+{
+    <div class="d-flex justify-space-between align-center mb-3 flex-wrap gap-2">
+        <div class="d-flex align-center gap-3">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowForward" OnClick="@(() => { _machine = null; Nav.NavigateTo("/terminal"); })" />
+            <div>
+                <div style="font-size:1.6rem;font-weight:900">@_machine.Name</div>
+                <div class="mud-text-secondary">@_machine.WorkCenter</div>
+            </div>
+            <MudChip T="string" Size="Size.Large" Style="@($"background:{Fmt.StateHex(_machine.State)};color:#fff;font-size:1.1rem")">@_machine.StateTitle</MudChip>
+        </div>
+        <div style="min-width:320px"><LookupField Route="employees" Label="اپراتور (اسکن کارت یا انتخاب)" @bind-Value="_employeeId" /></div>
+    </div>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" lg="8">
+            @if (_current is null)
+            {
+                <MudAlert Severity="MudSeverity.Warning" Variant="Variant.Filled" Class="mb-3" Style="font-size:1.1rem">کاری روی این ماشین در حال اجرا نیست. از صف کار یک عملیات را شروع کنید.</MudAlert>
+            }
+            else
+            {
+                <MudPaper Class="card pa-5 mb-3">
+                    <div class="d-flex justify-space-between flex-wrap gap-2">
+                        <div>
+                            <div class="mud-text-secondary">دستور کار</div>
+                            <div style="font-size:1.5rem;font-weight:900">@_current.WorkOrder — @_current.Item</div>
+                            <div>عملیات @_current.Sequence: <b>@_current.Name</b> · <MudChip T="string" Size="Size.Small" Color="Color.Info">@_current.StatusTitle</MudChip></div>
+                        </div>
+                        <div class="d-flex gap-6 text-center">
+                            <div><div class="big-counter" style="color:#16a34a">@Fmt.N(_current.GoodQty)</div><div>سالم</div></div>
+                            <div><div class="big-counter" style="color:#dc2626">@Fmt.N(_current.ScrapQty)</div><div>ضایعات</div></div>
+                            <div><div class="big-counter">@Fmt.N(_current.PlannedQty)</div><div>برنامه</div></div>
+                        </div>
+                    </div>
+                    <MudProgressLinear Value="@(_current.PlannedQty == 0 ? 0 : (double)(_current.GoodQty * 100 / _current.PlannedQty))" Color="Color.Success" Size="Size.Large" Rounded="true" Class="mt-4" />
+                </MudPaper>
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="6" md="3"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="@(() => OpAsync("start"))">شروع / ادامه</MudButton></MudItem>
+                    <MudItem xs="6" md="3"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Filled" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Pause" OnClick="@(() => OpAsync("pause"))">توقف موقت</MudButton></MudItem>
+                    <MudItem xs="6" md="3"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Filled" Color="Color.Info" StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OpAsync("setup"))">راه‌اندازی</MudButton></MudItem>
+                    <MudItem xs="6" md="3"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Filled" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.DoneAll" OnClick="@(() => OpAsync("complete"))">پایان عملیات</MudButton></MudItem>
+                </MudGrid>
+
+                <MudPaper Class="card pa-4 mt-3">
+                    <div class="card-title mb-3">ثبت سریع تولید</div>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" md="4"><MudNumericField T="decimal" @bind-Value="_good" Label="سالم" Variant="Variant.Outlined" Min="0" Class="terminal-num" /></MudItem>
+                        <MudItem xs="12" md="4"><MudNumericField T="decimal" @bind-Value="_scrap" Label="ضایعات" Variant="Variant.Outlined" Min="0" Class="terminal-num" /></MudItem>
+                        <MudItem xs="12" md="4">
+                            <MudSelect T="Guid?" @bind-Value="_scrapReason" Label="دلیل ضایعات" Variant="Variant.Outlined" Clearable="true" Disabled="_scrap <= 0">
+                                @foreach (var r in _scrapReasons) { <MudSelectItem T="Guid?" Value="@r.Id">@r.Text</MudSelectItem> }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" class="d-flex gap-2 flex-wrap">
+                            @foreach (var n in new[] { 1, 5, 10, 50, 100 })
+                            {
+                                <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Large" OnClick="() => _good += n">+@n</MudButton>
+                            }
+                            <MudSpacer />
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Filled.Send" OnClick="ReportAsync" Disabled="@(_good + _scrap <= 0)" Style="min-width:200px">ثبت</MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+                @if (!string.IsNullOrEmpty(_current.WorkInstructions))
+                {
+                    <MudPaper Class="card pa-4 mt-3">
+                        <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.MenuBook" Color="Color.Info" /> دستورالعمل کار (SOP)</div>
+                        <div style="white-space:pre-line;font-size:1rem;line-height:2">@_current.WorkInstructions</div>
+                    </MudPaper>
+                }
+            }
+        </MudItem>
+        <MudItem xs="12" lg="4">
+            <MudPaper Class="card pa-4 mb-3">
+                <div class="card-title mb-3">اعلام وضعیت (Andon)</div>
+                <MudGrid Spacing="2">
+                    <MudItem xs="6"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.TimerOff" OnClick="DowntimeAsync">توقف / خرابی</MudButton></MudItem>
+                    <MudItem xs="6"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Build" OnClick="MaintenanceAsync">فراخوان نت</MudButton></MudItem>
+                    <MudItem xs="6"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Outlined" Color="Color.Info" StartIcon="@Icons.Material.Filled.Verified" Href="/quality/inspect">بازرسی کیفی</MudButton></MudItem>
+                    <MudItem xs="6"><MudButton FullWidth="true" Class="terminal-btn" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Monitor" Href="@($"/machines/{_machine.Id}")">جزئیات ماشین</MudButton></MudItem>
+                </MudGrid>
+            </MudPaper>
+            <MudPaper Class="card pa-0">
+                <div class="card-title pa-4 pb-2">صف کار ماشین</div>
+                <MudList T="string" Dense="false">
+                    @foreach (var q in _queue)
+                    {
+                        <MudListItem T="string" OnClick="() => StartQueued(q.Id)">
+                            <div class="d-flex justify-space-between align-center">
+                                <div>
+                                    <div><b>@q.WorkOrder</b> — @q.Item @(q.IsCurrent ? "▶" : "")</div>
+                                    <div class="mud-text-secondary" style="font-size:.78rem">@q.Sequence · @q.Name · @Fmt.N(q.GoodQty)/@Fmt.N(q.PlannedQty)</div>
+                                </div>
+                                <MudChip T="string" Size="Size.Small">@q.StatusTitle</MudChip>
+                            </div>
+                        </MudListItem>
+                    }
+                    @if (_queue.Count == 0) { <MudText Class="pa-4 mud-text-secondary">صف خالی است.</MudText> }
+                </MudList>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "machine")] public Guid? MachineQuery { get; set; }
+    private List<MachineStatusDto> _machines = [];
+    private MachineStatusDto? _machine;
+    private QueueItem? _current;
+    private List<QueueItem> _queue = [];
+    private List<LookupItem> _scrapReasons = [];
+    private Guid? _employeeId, _scrapReason;
+    private decimal _good, _scrap;
+
+    private sealed record QueueItem(Guid Id, Guid WorkOrderId, string WorkOrder, string Item, string Name, int Sequence, string Status, string StatusTitle,
+        decimal PlannedQty, decimal GoodQty, decimal ScrapQty, bool IsCurrent, string? WorkInstructions);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _machines = await Monitor.GetStatusesAsync();
+        _scrapReasons = (await Db.ScrapReasons.AsNoTracking().Where(r => r.IsActive).ToListAsync()).Select(r => new LookupItem(r.Id, r.Name)).ToList();
+        if (MachineQuery.HasValue) await SelectAsync(MachineQuery.Value, updateUrl: false);
+        Bus.WorkOrderChanged += OnWo;
+        Bus.MachineState += OnState;
+    }
+
+    private async Task SelectAsync(Guid id, bool updateUrl = true)
+    {
+        _machine = (await Monitor.GetStatusesAsync(id)).FirstOrDefault();
+        if (updateUrl && MachineQuery != id) Nav.NavigateTo($"/terminal?machine={id}", replace: true);
+        await LoadQueueAsync();
+    }
+
+    private async Task LoadQueueAsync()
+    {
+        if (_machine is null) return;
+        var m = await Db.Machines.AsNoTracking().FirstAsync(x => x.Id == _machine.Id);
+        var ops = await Db.WorkOrderOperations.AsNoTracking().Include(o => o.WorkOrder).ThenInclude(w => w!.Item)
+            .Where(o => (o.MachineId == m.Id || o.MachineId == null && o.WorkCenterId == m.WorkCenterId)
+                        && o.Status != NovinERP.Domain.Common.OperationStatus.Completed
+                        && (o.WorkOrder!.Status == NovinERP.Domain.Common.WorkOrderStatus.Released || o.WorkOrder.Status == NovinERP.Domain.Common.WorkOrderStatus.InProgress || o.WorkOrder.Status == NovinERP.Domain.Common.WorkOrderStatus.OnHold))
+            .OrderBy(o => o.PlannedStart).Take(20).ToListAsync();
+        _queue = ops.Select(o => new QueueItem(o.Id, o.WorkOrderId, o.WorkOrder!.Number, o.WorkOrder.Item!.Name, o.Name, o.Sequence, o.Status.ToString(),
+            NovinERP.Application.Common.EnumExtensions.Title(o.Status), o.WorkOrder.PlannedQty, o.GoodQty, o.ScrapQty, o.Id == m.CurrentWorkOrderOperationId, o.WorkInstructions))
+            .OrderByDescending(q => q.IsCurrent).ToList();
+        _current = _queue.FirstOrDefault(q => q.IsCurrent);
+    }
+
+    private async Task StartQueued(Guid opId)
+    {
+        try
+        {
+            var r = await WorkOrders.OperationActionAsync(new OperationActionRequest(opId, "start", _machine!.Id, _employeeId));
+            Snackbar.Add(r.Message ?? "شروع شد", MudSeverity.Success);
+            await SelectAsync(_machine.Id, updateUrl: false);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task OpAsync(string action)
+    {
+        if (_current is null) return;
+        try
+        {
+            var r = await WorkOrders.OperationActionAsync(new OperationActionRequest(_current.Id, action, _machine!.Id, _employeeId));
+            Snackbar.Add(r.Message ?? "انجام شد", MudSeverity.Success);
+            await SelectAsync(_machine.Id, updateUrl: false);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task ReportAsync()
+    {
+        if (_current is null) return;
+        try
+        {
+            var r = await WorkOrders.ReportProductionAsync(new ProductionReportRequest(_current.WorkOrderId, _current.Id, _good, _scrap, _scrapReason, _employeeId, _machine!.Id,
+                null, null, "ثبت از ترمینال", Source: "Terminal"));
+            Snackbar.Add(r.Message ?? "ثبت شد", MudSeverity.Success);
+            _good = 0; _scrap = 0; _scrapReason = null;
+            await LoadQueueAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task DowntimeAsync()
+    {
+        var p = new DialogParameters<DowntimeDialog> { { x => x.MachineId, _machine!.Id } };
+        var dlg = await Dialogs.ShowAsync<DowntimeDialog>("ثبت توقف", p, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false }) await SelectAsync(_machine.Id, updateUrl: false);
+    }
+
+    private async Task MaintenanceAsync()
+    {
+        var p = new DialogParameters<MaintenanceRequestDialog> { { x => x.MachineId, _machine!.Id } };
+        await Dialogs.ShowAsync<MaintenanceRequestDialog>("فراخوان نت", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+    }
+
+    private void OnWo(WorkOrderChangedDto w)
+    {
+        if (_current?.WorkOrderId == w.WorkOrderId) InvokeAsync(async () => { await LoadQueueAsync(); StateHasChanged(); });
+    }
+
+    private void OnState(MachineStateChangedDto s)
+    {
+        if (_machine?.Id == s.MachineId) InvokeAsync(() => { _machine = _machine with { State = s.State, StateTitle = s.StateTitle }; StateHasChanged(); });
+    }
+
+    public void Dispose()
+    {
+        Bus.WorkOrderChanged -= OnWo;
+        Bus.MachineState -= OnState;
+    }
+}

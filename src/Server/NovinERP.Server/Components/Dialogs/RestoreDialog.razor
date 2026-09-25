@@ -1,0 +1,31 @@
+<MudDialog>
+    <DialogContent>
+        <MudAlert Severity="MudSeverity.Error" Class="mb-3" Dense="true">
+            همه داده‌های فعلی (تولید، انبار، اسناد مالی، کاربران و ...) با محتوای این پشتیبان <b>جایگزین</b> می‌شوند.
+            پیش از بازیابی یک نسخه ایمنی خودکار از وضعیت فعلی گرفته می‌شود و در صورت خطا، سیستم به همان وضعیت برمی‌گردد.
+            در طول بازیابی (معمولاً کمتر از یک دقیقه) سامانه برای سایر کاربران و دستگاه‌ها در حالت نگهداری است.
+        </MudAlert>
+        <MudSimpleTable Dense="true" Elevation="0" Class="mb-3">
+            <tbody>
+                <tr><td>فایل</td><td class="ltr">@File.Name</td></tr>
+                <tr><td>تاریخ</td><td>@Fmt.DateTime(File.CreatedAt)</td></tr>
+                <tr><td>نوع</td><td>@File.KindTitle</td></tr>
+            </tbody>
+        </MudSimpleTable>
+        <MudCheckBox T="bool" @bind-Value="_understood" Color="Color.Error" Label="متوجه هستم که داده‌های ثبت‌شده پس از تاریخ این پشتیبان از دست می‌روند." />
+        <MudTextField T="string" @bind-Value="_password" Label="رمز عبور شما (برای تأیید)" InputType="InputType.Password" Variant="Variant.Outlined" Class="mt-2"
+                      Immediate="true" autocomplete="current-password" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.SettingsBackupRestore"
+                   Disabled="!_understood || string.IsNullOrEmpty(_password)" OnClick="@(() => MudDialog.Close(DialogResult.Ok(_password!)))">بازیابی</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter, EditorRequired] public BackupFileDto File { get; set; } = default!;
+    private bool _understood;
+    private string? _password;
+}

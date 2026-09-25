@@ -1,0 +1,234 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NovinERP.Infrastructure.Identity.UserContext UserCtx
+@inject NovinERP.Infrastructure.Identity.PermissionService PermissionSvc
+@inject AuthenticationStateProvider AuthState
+@inject NovinERP.Application.Abstractions.ICurrentUser CurrentUser
+@inject NovinERP.Application.Platform.SearchService Search
+@inject NovinERP.Application.Common.NotificationService Notifications
+@inject NovinERP.Application.IIoT.AlarmService Alarms
+@inject LiveEventBus Bus
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<MudThemeProvider Theme="AppTheme.Theme" @bind-IsDarkMode="_dark" />
+<MudPopoverProvider />
+<MudDialogProvider CloseOnEscapeKey="true" CloseButton="true" MaxWidth="MaxWidth.Medium" FullWidth="true" />
+<MudSnackbarProvider />
+
+<MudRTLProvider RightToLeft="true">
+    <MudLayout>
+        <MudAppBar Elevation="0" Dense="false" Class="app-bar">
+            <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="() => _drawer = !_drawer" />
+            <a href="/" class="brand">
+                <img src="img/logo.svg" alt="" />
+                <span class="brand-title">نوین <b>ERP</b></span>
+                <span class="brand-sub d-none d-md-inline">اتوماسیون یکپارچه تولید</span>
+            </a>
+            <MudSpacer />
+            <div class="global-search d-none d-sm-flex">
+                <MudAutocomplete T="SearchResultDto" Placeholder="جست‌وجوی سراسری (کالا، دستور کار، ماشین، بچ...)" Dense="true" Variant="Variant.Outlined"
+                                 SearchFunc="SearchAsync" ToStringFunc="@(r => r?.Title)" ValueChanged="OnSearchSelected" DebounceInterval="300"
+                                 AdornmentIcon="@Icons.Material.Filled.Search" Adornment="Adornment.Start" Class="search-box" MaxItems="30" ResetValueOnEmptyText="true">
+                    <ItemTemplate Context="r">
+                        <div class="d-flex align-center gap-2">
+                            <MudIcon Icon="@IconMap.For(r.Icon)" Size="Size.Small" Color="Color.Primary" />
+                            <div>
+                                <div>@r.Title</div>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@r.TypeTitle @(r.Subtitle is null ? "" : " · " + r.Subtitle)</MudText>
+                            </div>
+                        </div>
+                    </ItemTemplate>
+                </MudAutocomplete>
+            </div>
+            <MudSpacer />
+            <div class="clock d-none d-md-flex">
+                <span class="clock-time">@_now.ToString("HH:mm")</span>
+                <span class="clock-date">@DateTime.UtcNow.ToShamsiLong()</span>
+            </div>
+            <MudTooltip Text="آلارم‌های فعال">
+                <MudBadge Content="@_alarmCount" Visible="@(_alarmCount > 0)" Color="Color.Error" Overlap="true" Class="mx-1">
+                    <MudIconButton Icon="@Icons.Material.Filled.NotificationsActive" Color="Color.Inherit" Href="/alarms" Class="@(_alarmCount > 0 ? "pulse" : "")" />
+                </MudBadge>
+            </MudTooltip>
+            <MudMenu AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Dense="true" MaxHeight="480">
+                <ActivatorContent>
+                    <MudBadge Content="@_unread" Visible="@(_unread > 0)" Color="Color.Warning" Overlap="true" Class="mx-1">
+                        <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="Color.Inherit" />
+                    </MudBadge>
+                </ActivatorContent>
+                <ChildContent>
+                    <div class="notif-panel">
+                        <MudText Typo="Typo.subtitle2" Class="px-4 pt-3 pb-1">اعلان‌ها</MudText>
+                        @if (_notifications.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="px-4 py-3 mud-text-secondary">اعلان جدیدی ندارید.</MudText>
+                        }
+                        @foreach (var n in _notifications.Take(12))
+                        {
+                            <MudMenuItem OnClick="() => OpenNotification(n)">
+                                <div class="notif @(n.IsRead ? "read" : "")">
+                                    <MudIcon Icon="@NotifIcon(n.Level)" Color="@NotifColor(n.Level)" Size="Size.Small" />
+                                    <div>
+                                        <div class="notif-title">@n.Title</div>
+                                        <div class="notif-body">@n.Body</div>
+                                        <div class="notif-time">@Fmt.Ago(n.CreatedAt) پیش</div>
+                                    </div>
+                                </div>
+                            </MudMenuItem>
+                        }
+                    </div>
+                </ChildContent>
+            </MudMenu>
+            <MudTooltip Text="@(_dark ? "حالت روشن" : "حالت تیره")">
+                <MudIconButton Icon="@(_dark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit" OnClick="ToggleDark" />
+            </MudTooltip>
+            <MudTooltip Text="تمام صفحه">
+                <MudIconButton Icon="@Icons.Material.Filled.Fullscreen" Color="Color.Inherit" OnClick="@(() => JS.InvokeVoidAsync("novin.toggleFullscreen"))" Class="d-none d-sm-flex" />
+            </MudTooltip>
+            <MudMenu AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft">
+                <ActivatorContent>
+                    <div class="user-chip">
+                        <MudAvatar Size="Size.Small" Color="Color.Primary">@_initial</MudAvatar>
+                        <span class="d-none d-md-inline">@_fullName</span>
+                    </div>
+                </ActivatorContent>
+                <ChildContent>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Person" Href="/profile">پروفایل و تغییر رمز</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.HelpOutline" Href="/help">راهنمای کاربری</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Api" Href="/api-docs" Target="_blank">مستندات API</MudMenuItem>
+                    <MudDivider />
+                    <form method="post" action="/account/logout" class="px-4 py-2">
+                        <AntiforgeryToken />
+                        <button type="submit" class="logout-btn"><MudIcon Icon="@Icons.Material.Filled.Logout" Size="Size.Small" /> خروج از سیستم</button>
+                    </form>
+                </ChildContent>
+            </MudMenu>
+        </MudAppBar>
+
+        <MudDrawer @bind-Open="_drawer" ClipMode="DrawerClipMode.Always" Elevation="0" Variant="DrawerVariant.Responsive" Class="app-drawer" Anchor="Anchor.Start">
+            <NavMenu />
+        </MudDrawer>
+
+        <MudMainContent Class="main-content">
+            <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-4 px-3 px-md-6">
+                <ErrorBoundary @ref="_errorBoundary">
+                    <ChildContent><CascadingValue Value="_dark" Name="DarkMode">@Body</CascadingValue></ChildContent>
+                    <ErrorContent Context="ex">
+                        <MudAlert Severity="MudSeverity.Error" Variant="Variant.Filled" Class="my-4">
+                            خطا: @ex.Message
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" Class="mr-4" OnClick="Recover">تلاش مجدد</MudButton>
+                        </MudAlert>
+                    </ErrorContent>
+                </ErrorBoundary>
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+</MudRTLProvider>
+
+@code {
+    private bool _drawer = true;
+    private bool _dark;
+    private DateTime _now = PersianDate.ToLocal(DateTime.UtcNow);
+    private int _alarmCount;
+    private int _unread;
+    private string _fullName = "";
+    private string _initial = "?";
+    private List<NotificationDto> _notifications = [];
+    private Timer? _timer;
+    private ErrorBoundary? _errorBoundary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await NovinERP.Server.Security.UserCircuitHandler.InitializeAsync(AuthState, UserCtx, PermissionSvc);
+        var state = await AuthState.GetAuthenticationStateAsync();
+        _fullName = state.User.FindFirst("full_name")?.Value ?? state.User.Identity?.Name ?? "";
+        if (string.IsNullOrEmpty(_fullName) && CurrentUser.UserId is { } id)
+            _fullName = CurrentUser.UserName;
+        _initial = _fullName.Length > 0 ? _fullName[..1] : "?";
+        await LoadAsync();
+        Bus.AlarmRaised += OnAlarm;
+        Bus.AlarmChanged += OnAlarmChanged;
+        Bus.Notification += OnNotification;
+        _timer = new Timer(_ => InvokeAsync(() => { _now = PersianDate.ToLocal(DateTime.UtcNow); StateHasChanged(); }), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("novin.getPref", "theme");
+            var prefersDark = saved is null && await JS.InvokeAsync<bool>("novin.prefersDark");
+            if (saved == "dark" || prefersDark) { _dark = true; StateHasChanged(); }
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        var alarms = await Alarms.ListAsync(true, take: 500);
+        _alarmCount = alarms.Count(a => a.State != "Cleared");
+        _notifications = await Notifications.GetForUserAsync(CurrentUser.UserId, [], 30);
+        _unread = _notifications.Count(n => !n.IsRead);
+    }
+
+    private void OnAlarm(AlarmDto a) => InvokeAsync(() =>
+    {
+        _alarmCount++;
+        Snackbar.Add($"آلارم {a.SeverityTitle}: {a.Message}", a.Severity == "Critical" ? MudSeverity.Error : MudSeverity.Warning);
+        StateHasChanged();
+    });
+
+    private void OnAlarmChanged(AlarmDto a) => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    private void OnNotification(NotificationDto n, Guid? userId) => InvokeAsync(() =>
+    {
+        if (userId.HasValue && userId != CurrentUser.UserId) return;
+        _notifications.Insert(0, n);
+        _unread++;
+        StateHasChanged();
+    });
+
+    private async Task<IEnumerable<SearchResultDto>> SearchAsync(string text, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(text) ? [] : await Search.SearchAsync(text, ct);
+
+    private void OnSearchSelected(SearchResultDto? r)
+    {
+        if (r is not null) Nav.NavigateTo(r.Link);
+    }
+
+    private async Task OpenNotification(NotificationDto n)
+    {
+        await Notifications.MarkReadAsync(n.Id);
+        if (!n.IsRead) _unread = Math.Max(0, _unread - 1);
+        if (!string.IsNullOrEmpty(n.Link)) Nav.NavigateTo(n.Link);
+    }
+
+    private async Task ToggleDark()
+    {
+        _dark = !_dark;
+        try { await JS.InvokeVoidAsync("novin.setPref", "theme", _dark ? "dark" : "light"); } catch (JSDisconnectedException) { }
+    }
+
+    private void Recover() => _errorBoundary?.Recover();
+
+    private static string NotifIcon(string level) => level switch
+    {
+        "Error" => Icons.Material.Filled.Error, "Warning" => Icons.Material.Filled.Warning, "Success" => Icons.Material.Filled.CheckCircle, _ => Icons.Material.Filled.Info
+    };
+
+    private static Color NotifColor(string level) => level switch
+    {
+        "Error" => Color.Error, "Warning" => Color.Warning, "Success" => Color.Success, _ => Color.Info
+    };
+
+    public void Dispose()
+    {
+        Bus.AlarmRaised -= OnAlarm;
+        Bus.AlarmChanged -= OnAlarmChanged;
+        Bus.Notification -= OnNotification;
+        _timer?.Dispose();
+    }
+}

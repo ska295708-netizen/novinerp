@@ -1,0 +1,86 @@
+@* پنل فرمان‌های از راه دور یک ماشین با تأیید، دلیل، اینترلاک و وضعیت بلادرنگ اجرا *@
+@implements IDisposable
+@inject NovinERP.Application.IIoT.RemoteControlService Remote
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+
+@if (_commands.Count == 0)
+{
+    <MudText Class="mud-text-secondary">فرمانی برای این ماشین تعریف نشده یا کنترل از راه دور غیرفعال است.</MudText>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2">
+        @foreach (var c in _commands)
+        {
+            var color = c.Color switch { "success" => Color.Success, "warning" => Color.Warning, "error" => Color.Error, "info" => Color.Info, "secondary" => Color.Secondary, _ => Color.Primary };
+            <MudTooltip Text="@(c.InterlockOk ? (c.RequiresApproval ? "نیاز به تأیید دوم (دو نفره)" : c.KindTitle) : c.InterlockMessage)">
+                <MudButton Variant="@(c.Kind == "EmergencyStop" ? Variant.Filled : Variant.Outlined)" Color="color" StartIcon="@IconMap.For(c.Icon)"
+                           Disabled="@(!c.InterlockOk && c.Kind != "EmergencyStop" || !User.HasPermission(c.Kind == "EmergencyStop" ? Permissions.RemoteControl.EmergencyStop : Permissions.RemoteControl.Execute))"
+                           OnClick="() => ExecuteAsync(c)" Size="@(Compact ? Size.Small : Size.Medium)">
+                    @c.Name @if (ShowMachine) { <small class="mr-1">(@c.MachineName)</small> }
+                    @if (c.RequiresApproval) { <MudIcon Icon="@Icons.Material.Filled.Group" Size="Size.Small" Class="mr-1" /> }
+                </MudButton>
+            </MudTooltip>
+        }
+    </div>
+    @if (_last is not null)
+    {
+        <MudAlert Severity="@(_last.Status == "Succeeded" ? MudSeverity.Success : _last.Status is "Failed" or "Rejected" ? MudSeverity.Error : MudSeverity.Info)" Dense="true" Class="mt-3">
+            آخرین فرمان: @_last.Command — <b>@_last.StatusTitle</b> @_last.Result
+        </MudAlert>
+    }
+}
+
+@code {
+    [Parameter] public Guid? MachineId { get; set; }
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool ShowMachine { get; set; }
+    [Parameter] public EventCallback OnExecuted { get; set; }
+    private List<RemoteCommandDto> _commands = [];
+    private CommandExecutionDto? _last;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _commands = await Remote.ListCommandsAsync(MachineId);
+        Bus.CommandStatus -= OnStatus;
+        Bus.CommandStatus += OnStatus;
+    }
+
+    private async Task ExecuteAsync(RemoteCommandDto c)
+    {
+        string? value = c.DefaultValue;
+        if (c.Kind == "WriteTag")
+        {
+            var p = new DialogParameters<ValueDialog> { { x => x.Title, c.Name }, { x => x.Min, c.MinValue }, { x => x.Max, c.MaxValue } };
+            var dlg = await Dialogs.ShowAsync<ValueDialog>(c.Name, p, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+            var res = await dlg.Result;
+            if (res is not { Canceled: false, Data: string v }) return;
+            value = v;
+        }
+        var danger = c.Kind is "EmergencyStop" or "Stop";
+        var (ok, reason) = await ConfirmDialog.ShowAsync(Dialogs, "تأیید اجرای فرمان از راه دور",
+            $"فرمان «{c.Name}» روی «{c.Device}»{(value is null ? "" : $" با مقدار {value}")} اجرا شود؟ این عملیات در گزارش ممیزی ثبت می‌شود.",
+            danger ? Color.Error : Color.Primary, "اجرای فرمان", askReason: true, reasonRequired: c.RequiresApproval, icon: Icons.Material.Filled.SettingsRemote);
+        if (!ok) return;
+        try
+        {
+            _last = await Remote.ExecuteAsync(new ExecuteCommandRequest(c.Id, null, null, value, reason));
+            Snackbar.Add(_last.Status == "PendingApproval" ? "درخواست ثبت شد و در انتظار تأیید نفر دوم است." : $"فرمان {c.Name}: {_last.StatusTitle}",
+                _last.Status is "Succeeded" or "PendingApproval" ? MudSeverity.Success : MudSeverity.Error);
+            await OnExecuted.InvokeAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private void OnStatus(CommandStatusDto s) => InvokeAsync(() =>
+    {
+        if (_last?.Id != s.ExecutionId) return;
+        _last = _last with { Status = s.Status, StatusTitle = s.StatusTitle, Result = s.Result };
+        StateHasChanged();
+    });
+
+    public void Dispose() => Bus.CommandStatus -= OnStatus;
+}

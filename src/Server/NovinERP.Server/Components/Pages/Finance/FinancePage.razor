@@ -1,0 +1,348 @@
+@page "/finance"
+@attribute [Authorize(Policy = Permissions.Finance.View)]
+@using NovinERP.Application.Finance
+@inject FinanceQueryService Query
+@inject InvoiceService Invoices
+@inject PaymentService Payments
+@inject LedgerService Ledger
+@inject InventoryPostingService InventoryPosting
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>حسابداری و مالی | نوین ERP</PageTitle>
+<PageHeader Title="حسابداری و مالی" Icon="@Icons.Material.Filled.AccountBalance"
+            Subtitle="دفتر کل، فاکتور فروش و خرید با مالیات بر ارزش افزوده، دریافت و پرداخت، چک، سند خودکار انبار و تولید، صورت‌های مالی">
+    <Actions>
+        @if (CanEdit)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewInvoiceAsync">فاکتور جدید</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Payments" OnClick="NewPaymentAsync">دریافت / پرداخت</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.NoteAdd" OnClick="NewVoucherAsync">سند دستی</MudButton>
+        }
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AccountTree" Href="/data/accounts">کدینگ حساب‌ها</MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Assessment" Href="/reports">صورت‌های مالی</MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_summary is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4" @bind-ActivePanelIndex="_tab">
+        <MudTabPanel Text="داشبورد مالی" Icon="@Icons.Material.Filled.Insights">
+            <MudGrid Spacing="3">
+                @foreach (var k in Kpis())
+                {
+                    <MudItem xs="6" sm="4" md="3"><KpiCard Kpi="k" /></MudItem>
+                }
+                <MudItem xs="12" lg="8">
+                    <MudPaper Class="card pa-4">
+                        <div class="card-title mb-2">فروش خالص ۱۲ ماه اخیر (ریال)</div>
+                        <NChart Series="_trend" Height="300" ShowLegend="false" />
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" lg="4">
+                    <MudPaper Class="card pa-0" Style="height:100%">
+                        <div class="card-title pa-4 pb-0">موجودی صندوق و بانک</div>
+                        <MudSimpleTable Dense="true" Elevation="0">
+                            <tbody>
+                                @foreach (var t in _summary.Treasuries)
+                                {
+                                    <tr><td><MudIcon Icon="@(t.Kind == "Cash" ? Icons.Material.Filled.Savings : Icons.Material.Filled.AccountBalance)" Size="Size.Small" /> @t.Name</td><td class="num">@Fmt.Money(t.Balance)</td></tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                        @if (_summary.UnpostedInventory > 0 || _summary.DraftJournals > 0)
+                        {
+                            <MudAlert Severity="MudSeverity.Info" Dense="true" Class="ma-3">
+                                @if (_summary.UnpostedInventory > 0) { <div>@_summary.UnpostedInventory تراکنش انبار هنوز سند حسابداری ندارد.</div> }
+                                @if (_summary.DraftJournals > 0) { <div>@_summary.DraftJournals سند پیش‌نویس منتظر قطعی شدن است.</div> }
+                            </MudAlert>
+                        }
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="اسناد حسابداری" Icon="@Icons.Material.Filled.ReceiptLong">
+            <MudPaper Class="card pa-3">
+                <div class="d-flex gap-2 align-center flex-wrap mb-2">
+                    <MudTextField T="string" @bind-Value="_journalSearch" Placeholder="جستجوی شماره یا شرح" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:320px" Immediate="false" OnBlur="LoadJournalsAsync" />
+                    <MudSelect T="string" @bind-Value="_journalStatus" Label="وضعیت" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:180px" SelectedValuesChanged="@(_ => LoadJournalsAsync())">
+                        <MudSelectItem Value="@("")">همه</MudSelectItem>
+                        <MudSelectItem Value="@("Draft")">پیش‌نویس</MudSelectItem>
+                        <MudSelectItem Value="@("Posted")">قطعی</MudSelectItem>
+                        <MudSelectItem Value="@("Reversed")">برگشت‌خورده</MudSelectItem>
+                    </MudSelect>
+                </div>
+                <MudTable Items="_journals" Dense="true" Hover="true" Elevation="0" RowsPerPage="25" OnRowClick="@((TableRowClickEventArgs<JournalDto> e) => ViewJournalAsync(e.Item!))" T="JournalDto">
+                    <HeaderContent>
+                        <MudTh>شماره</MudTh><MudTh>تاریخ</MudTh><MudTh>شرح</MudTh><MudTh>منبع</MudTh><MudTh>مبلغ</MudTh><MudTh>وضعیت</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><b>@context.Number</b></MudTd>
+                        <MudTd>@Fmt.Date(context.Date)</MudTd>
+                        <MudTd>@context.Description</MudTd>
+                        <MudTd>@context.SourceTitle</MudTd>
+                        <MudTd class="num">@Fmt.Money(context.TotalDebit)</MudTd>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@JournalColor(context.Status)">@context.StatusTitle</MudChip></MudTd>
+                        <MudTd>
+                            @if (context.Status == "Draft" && CanPost)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Success" OnClick="@(() => RunAsync(() => Ledger.PostAsync(context.Id), "سند قطعی شد."))">قطعی</MudButton>
+                            }
+                            @if (context.Status == "Posted" && context.Source is "Manual" or "Inventory" && CanPost)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Warning" OnClick="@(() => ReverseAsync(context))">برگشت</MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <PagerContent><MudTablePager RowsPerPageString="ردیف در صفحه" /></PagerContent>
+                </MudTable>
+            </MudPaper>
+        </MudTabPanel>
+
+        <MudTabPanel Text="فاکتورها" Icon="@Icons.Material.Filled.RequestQuote">
+            <MudPaper Class="card pa-3">
+                <MudToggleGroup T="string" @bind-Value="_invoiceType" Color="Color.Primary" Size="Size.Small" Class="mb-2" SelectionMode="SelectionMode.SingleSelection">
+                    <MudToggleItem Value="@("")">همه</MudToggleItem>
+                    <MudToggleItem Value="@("Sales")">فروش</MudToggleItem>
+                    <MudToggleItem Value="@("Purchase")">خرید</MudToggleItem>
+                    <MudToggleItem Value="@("SalesReturn")">برگشت از فروش</MudToggleItem>
+                    <MudToggleItem Value="@("PurchaseReturn")">برگشت از خرید</MudToggleItem>
+                </MudToggleGroup>
+                <MudTable Items="@_invoices.Where(i => string.IsNullOrEmpty(_invoiceType) || i.Type == _invoiceType)" Dense="true" Hover="true" Elevation="0" RowsPerPage="25"
+                          T="InvoiceDto" OnRowClick="@((TableRowClickEventArgs<InvoiceDto> e) => ViewInvoiceAsync(e.Item!))">
+                    <HeaderContent>
+                        <MudTh>شماره</MudTh><MudTh>تاریخ</MudTh><MudTh>نوع</MudTh><MudTh>طرف حساب</MudTh><MudTh>مبلغ کل</MudTh><MudTh>مانده</MudTh><MudTh>سررسید</MudTh><MudTh>وضعیت</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><b>@context.Number</b>@if (context.OrderNumber is not null) { <div class="mud-text-secondary" style="font-size:.72rem">@context.OrderNumber</div> }</MudTd>
+                        <MudTd>@Fmt.Date(context.Date)</MudTd>
+                        <MudTd>@context.TypeTitle</MudTd>
+                        <MudTd>@context.Party</MudTd>
+                        <MudTd class="num">@Fmt.Money(context.Total)</MudTd>
+                        <MudTd class="num" Style="@(context.Overdue ? "color:#dc2626;font-weight:700" : "")">@Fmt.Money(context.Open)</MudTd>
+                        <MudTd>@Fmt.Date(context.DueDate)</MudTd>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@InvoiceColor(context.Status)">@context.StatusTitle</MudChip></MudTd>
+                        <MudTd>
+                            @if (context.Status == "Draft" && CanPost)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Success" OnClick="@(() => RunAsync(() => Invoices.PostAsync(context.Id), $"فاکتور {context.Number} قطعی شد."))">قطعی</MudButton>
+                            }
+                            @if (context.Status == "Draft" && CanEdit)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => RunAsync(() => Invoices.CancelAsync(context.Id), "فاکتور باطل شد."))">ابطال</MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <PagerContent><MudTablePager RowsPerPageString="ردیف در صفحه" /></PagerContent>
+                </MudTable>
+            </MudPaper>
+        </MudTabPanel>
+
+        <MudTabPanel Text="دریافت و پرداخت" Icon="@Icons.Material.Filled.Payments">
+            <MudPaper Class="card pa-3">
+                <MudTable Items="_payments" Dense="true" Hover="true" Elevation="0" RowsPerPage="25" T="PaymentDto">
+                    <HeaderContent>
+                        <MudTh>شماره</MudTh><MudTh>تاریخ</MudTh><MudTh>نوع</MudTh><MudTh>طرف حساب</MudTh><MudTh>روش</MudTh><MudTh>مبلغ</MudTh><MudTh>تسویه</MudTh><MudTh>وضعیت</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><b>@context.Number</b></MudTd>
+                        <MudTd>@Fmt.Date(context.Date)</MudTd>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Direction == "Receipt" ? Color.Success : Color.Warning)">@context.DirectionTitle</MudChip></MudTd>
+                        <MudTd>@context.Party</MudTd>
+                        <MudTd>@context.MethodTitle @(context.ChequeNumber is not null ? $"({context.ChequeNumber})" : context.Treasury is not null ? $"— {context.Treasury}" : "")</MudTd>
+                        <MudTd class="num">@Fmt.Money(context.Amount)</MudTd>
+                        <MudTd class="num">@Fmt.Money(context.Allocated)</MudTd>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@InvoiceColor(context.Status)">@context.StatusTitle</MudChip></MudTd>
+                        <MudTd>
+                            @if (context.Status == "Draft" && CanPost)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Success" OnClick="@(() => RunAsync(() => Payments.PostAsync(context.Id), "سند قطعی شد."))">قطعی</MudButton>
+                            }
+                            @if (context.Status is "Draft" or "Posted" && CanPost && !(context.Method == "Cheque" && context.ChequeStatus != "Pending"))
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => ConfirmAsync("ابطال سند", $"سند {context.Number} باطل و تسویه فاکتورها برگردانده شود؟", () => Payments.CancelAsync(context.Id)))">ابطال</MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <PagerContent><MudTablePager RowsPerPageString="ردیف در صفحه" /></PagerContent>
+                </MudTable>
+            </MudPaper>
+        </MudTabPanel>
+
+        <MudTabPanel Text="چک‌ها" Icon="@Icons.Material.Filled.AssignmentTurnedIn">
+            <MudPaper Class="card pa-3">
+                <MudTable Items="@_payments.Where(p => p.Method == "Cheque" && p.Status != "Cancelled").OrderBy(p => p.ChequeDueDate)" Dense="true" Hover="true" Elevation="0" T="PaymentDto">
+                    <HeaderContent>
+                        <MudTh>سررسید</MudTh><MudTh>شماره چک</MudTh><MudTh>نوع</MudTh><MudTh>طرف حساب</MudTh><MudTh>مبلغ</MudTh><MudTh>وضعیت</MudTh><MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd Style="@(context.ChequeStatus == "Pending" && context.ChequeDueDate < DateTime.UtcNow ? "color:#dc2626;font-weight:700" : "")">@Fmt.Date(context.ChequeDueDate)</MudTd>
+                        <MudTd>@context.ChequeNumber</MudTd>
+                        <MudTd>@(context.Direction == "Receipt" ? "دریافتی" : "پرداختی")</MudTd>
+                        <MudTd>@context.Party</MudTd>
+                        <MudTd class="num">@Fmt.Money(context.Amount)</MudTd>
+                        <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.ChequeStatus switch { "Cleared" => Color.Success, "Bounced" => Color.Error, _ => Color.Info })">@context.ChequeStatusTitle</MudChip></MudTd>
+                        <MudTd>
+                            @if (context.ChequeStatus == "Pending" && context.Status == "Posted" && CanPost)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Success" OnClick="@(() => ClearChequeAsync(context))">@(context.Direction == "Receipt" ? "وصول" : "پاس شد")</MudButton>
+                                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => ConfirmAsync("برگشت چک", $"چک {context.ChequeNumber} برگشت خورده ثبت شود؟", () => Payments.ChequeActionAsync(context.Id, new ChequeActionRequest("bounce"))))">برگشت</MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>چکی ثبت نشده است.</NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudTabPanel>
+
+        <MudTabPanel Text="عملیات دوره" Icon="@Icons.Material.Filled.Settings">
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="card pa-4">
+                        <div class="card-title mb-2">سند خودکار انبار</div>
+                        <MudText Typo="Typo.body2" Class="mb-3">
+                            تراکنش‌های انبار (رسید، مصرف و رسید تولید با جذب دستمزد و سربار، ضایعات، مغایرت) هر ساعت به‌صورت خودکار برای روزهای گذشته سند می‌خورند.
+                            برای صدور سند تا همین لحظه از دکمه زیر استفاده کنید. تراکنش‌های در انتظار: <b>@_summary.UnpostedInventory</b>
+                        </MudText>
+                        @if (CanPost)
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync" OnClick="PostInventoryAsync" Disabled="@(_summary.UnpostedInventory == 0)">صدور سند انبار تا اکنون</MudButton>
+                        }
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="card pa-0">
+                        <div class="card-title pa-4 pb-0">سال‌های مالی</div>
+                        <MudSimpleTable Dense="true" Elevation="0">
+                            <thead><tr><th>عنوان</th><th>از</th><th>تا</th><th>وضعیت</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var f in _years)
+                                {
+                                    <tr>
+                                        <td>@f.Name</td><td>@Fmt.Date(f.StartDate)</td><td>@Fmt.Date(f.EndDate.AddDays(-1))</td>
+                                        <td>@(f.IsClosed ? $"بسته‌شده ({Fmt.Date(f.ClosedAt)})" : "باز")</td>
+                                        <td>
+                                            @if (!f.IsClosed && User.HasPermission(Permissions.Finance.Close))
+                                            {
+                                                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => ConfirmAsync("بستن سال مالی", $"سود و زیان {f.Name} به سود انباشته منتقل و سال قفل می‌شود. ادامه می‌دهید؟", () => Ledger.CloseFiscalYearAsync(f.Id)))">بستن سال</MudButton>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    private FinanceSummaryDto? _summary;
+    private List<JournalDto> _journals = [];
+    private List<InvoiceDto> _invoices = [];
+    private List<PaymentDto> _payments = [];
+    private List<FiscalYearDto> _years = [];
+    private IReadOnlyList<NSeries> _trend = [];
+    private int _tab;
+    private string? _journalSearch;
+    private string _journalStatus = "";
+    private string _invoiceType = "";
+
+    private bool CanEdit => User.HasPermission(Permissions.Finance.Edit);
+    private bool CanPost => User.HasPermission(Permissions.Finance.Post);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _summary = await Query.SummaryAsync();
+        _trend = [new NSeries("فروش خالص", _summary.RevenueTrend.Select(p => new NPoint(p.Label, (decimal)p.Value)).ToList(), "bar", "#2563eb")];
+        await LoadJournalsAsync();
+        _invoices = await Invoices.ListAsync(null, null, null, false);
+        _payments = await Payments.ListAsync(null, false);
+        _years = await Query.FiscalYearsAsync();
+    }
+
+    private async Task LoadJournalsAsync() =>
+        _journals = await Query.JournalsAsync(null, null, string.IsNullOrEmpty(_journalStatus) ? null : _journalStatus, null, _journalSearch);
+
+    private IEnumerable<KpiDto> Kpis()
+    {
+        var s = _summary!;
+        yield return new("cash", "صندوق و بانک", (double)(s.Cash + s.Bank), "ریال", null, null, "account_balance", "primary");
+        yield return new("ar", "مطالبات از مشتریان", (double)s.Receivables, "ریال", null, null, "call_received", "info");
+        yield return new("ap", "بدهی به تأمین‌کنندگان", (double)s.Payables, "ریال", null, null, "call_made", "warning");
+        yield return new("cheq", "چک‌های دریافتی در جریان", (double)s.ChequesReceivable, "ریال", null, null, "assignment_turned_in", "secondary");
+        yield return new("rev", "فروش خالص ماه جاری", (double)s.RevenueMonth, "ریال", null, null, "trending_up", "success");
+        yield return new("gp", "سود ناخالص ماه جاری", (double)s.GrossProfitMonth, "ریال", null, null, "savings", "success");
+        yield return new("np", "سود خالص سال مالی", (double)s.NetProfitYear, "ریال", null, null, "insights", s.NetProfitYear >= 0 ? "success" : "error");
+        yield return new("od", "مطالبات سررسید گذشته", (double)s.OverdueReceivables, "ریال", null, null, "report", s.OverdueReceivables > 0 ? "error" : "success");
+    }
+
+    private static Color JournalColor(string s) => s switch { "Posted" => Color.Success, "Reversed" => Color.Default, _ => Color.Warning };
+    private static Color InvoiceColor(string s) => s switch { "Paid" => Color.Success, "PartiallyPaid" => Color.Info, "Posted" => Color.Primary, "Cancelled" => Color.Default, _ => Color.Warning };
+
+    private async Task RunAsync(Func<Task> action, string message)
+    {
+        try
+        {
+            await action();
+            Snackbar.Add(message, MudSeverity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException or NovinERP.Application.Abstractions.NotFoundException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+
+    private async Task ConfirmAsync(string title, string text, Func<Task> action)
+    {
+        var d = await Dialogs.ShowMessageBox(title, text, yesText: "تأیید", cancelText: "انصراف");
+        if (d == true) await RunAsync(action, "انجام شد.");
+    }
+
+    private Task ReverseAsync(JournalDto j) => ConfirmAsync("برگشت سند", $"برای سند {j.Number} سند معکوس صادر شود؟", () => Ledger.ReverseAsync(j.Id, null));
+
+    private Task PostInventoryAsync() => RunAsync(async () =>
+    {
+        var r = await InventoryPosting.PostAsync(DateTime.UtcNow.AddMinutes(1));
+        Snackbar.Add($"{r.Vouchers} سند برای {r.Transactions} تراکنش به مبلغ {Fmt.Money(r.Amount)} صادر شد.", MudSeverity.Info);
+    }, "سند انبار صادر شد.");
+
+    private async Task ClearChequeAsync(PaymentDto p)
+    {
+        var dialog = await Dialogs.ShowAsync<NovinERP.Server.Components.Dialogs.ChequeClearDialog>($"وصول چک {p.ChequeNumber}");
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || result.Data is not Guid treasury) return;
+        await RunAsync(() => Payments.ChequeActionAsync(p.Id, new ChequeActionRequest("clear", treasury)), $"چک {p.ChequeNumber} وصول شد.");
+    }
+
+    private async Task NewVoucherAsync() => await OpenAsync<NovinERP.Server.Components.Dialogs.VoucherDialog>("سند حسابداری دستی");
+    private async Task NewInvoiceAsync() => await OpenAsync<NovinERP.Server.Components.Dialogs.InvoiceDialog>("فاکتور جدید");
+    private async Task NewPaymentAsync() => await OpenAsync<NovinERP.Server.Components.Dialogs.PaymentDialog>("دریافت / پرداخت");
+
+    private async Task OpenAsync<T>(string title) where T : IComponent
+    {
+        var d = await Dialogs.ShowAsync<T>(title, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+        var r = await d.Result;
+        if (r is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task ViewJournalAsync(JournalDto j) =>
+        await Dialogs.ShowAsync<NovinERP.Server.Components.Dialogs.JournalViewDialog>($"سند {j.Number}",
+            new DialogParameters { ["JournalId"] = j.Id }, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+
+    private async Task ViewInvoiceAsync(InvoiceDto i) =>
+        await Dialogs.ShowAsync<NovinERP.Server.Components.Dialogs.InvoiceViewDialog>($"فاکتور {i.Number}",
+            new DialogParameters { ["InvoiceId"] = i.Id }, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+}

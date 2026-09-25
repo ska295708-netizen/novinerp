@@ -1,0 +1,165 @@
+@page "/iiot/devices"
+@attribute [Authorize(Policy = Permissions.IIoT.View)]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject NovinERP.Application.Abstractions.IDeviceGateway Gateway
+@inject NovinERP.Application.Dashboard.MachineMonitorService Monitor
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+
+<PageTitle>دستگاه‌ها و سنسورها | نوین ERP</PageTitle>
+<PageHeader Title="دستگاه‌ها، PLCها و سنسورها" Icon="@Icons.Material.Filled.Router"
+            Subtitle="اتصال مستقیم به OPC UA، Modbus TCP/RTU، Siemens S7، MQTT، HTTP/REST، پورت سریال و شبیه‌ساز — با Historian و آلارم">
+    <Actions>
+        @if (User.HasPermission(Permissions.IIoT.Configure))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/data/devices">مدیریت دستگاه‌ها</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Sell" Href="/data/tags">مدیریت تگ‌ها</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" lg="5">
+        <MudPaper Class="card pa-0">
+            <MudTable Items="_devices" Dense="true" Hover="true" Elevation="0" OnRowClick="@((TableRowClickEventArgs<NovinERP.Domain.IIoT.Device> e) => SelectAsync(e.Item!))" RowStyle="cursor:pointer"
+                      RowClassFunc="@((d, _) => d.Id == _selected?.Id ? "mud-selected-item" : "")">
+                <HeaderContent><MudTh>دستگاه</MudTh><MudTh>پروتکل</MudTh><MudTh>وضعیت</MudTh><MudTh>تگ</MudTh></HeaderContent>
+                <RowTemplate>
+                    <MudTd><b>@context.Name</b><div class="mud-text-secondary ltr" style="font-size:.7rem">@context.Endpoint</div></MudTd>
+                    <MudTd>@NovinERP.Application.Common.EnumExtensions.Title(context.Protocol)</MudTd>
+                    <MudTd>
+                        @if (!context.IsEnabled) { <MudChip T="string" Size="Size.Small">غیرفعال</MudChip> }
+                        else { <MudChip T="string" Size="Size.Small" Color="@(context.Status == NovinERP.Domain.Common.DeviceStatus.Connected ? Color.Success : context.Status == NovinERP.Domain.Common.DeviceStatus.Faulted ? Color.Error : Color.Warning)">@NovinERP.Application.Common.EnumExtensions.Title(context.Status)</MudChip> }
+                    </MudTd>
+                    <MudTd>@context.Tags.Count</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" lg="7">
+        @if (_selected is not null)
+        {
+            <MudPaper Class="card pa-4 mb-3">
+                <div class="d-flex justify-space-between align-center flex-wrap gap-2">
+                    <div>
+                        <div class="card-title">@_selected.Name</div>
+                        <div class="mud-text-secondary" style="font-size:.8rem">@NovinERP.Application.Common.EnumExtensions.Title(_selected.Protocol) · <span class="ltr">@_selected.Endpoint</span> · هر @_selected.PollingIntervalMs میلی‌ثانیه</div>
+                        @if (!string.IsNullOrEmpty(_selected.LastError)) { <div style="color:#dc2626;font-size:.8rem">آخرین خطا: @_selected.LastError</div> }
+                    </div>
+                    @if (User.HasPermission(Permissions.IIoT.Configure))
+                    {
+                        <div class="d-flex gap-2">
+                            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.NetworkCheck" OnClick="TestAsync" Disabled="_testing">تست اتصال</MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="RestartAsync">راه‌اندازی مجدد</MudButton>
+                        </div>
+                    }
+                </div>
+                @if (_test is not null)
+                {
+                    <MudAlert Severity="@(_test.Success ? MudSeverity.Success : MudSeverity.Error)" Dense="true" Class="mt-3">@_test.Message (@_test.LatencyMs ms)</MudAlert>
+                }
+            </MudPaper>
+            <MudPaper Class="card pa-0 mb-3">
+                <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                    <thead><tr><th>تگ</th><th>آدرس</th><th>نوع</th><th>کاربرد</th><th>مقدار زنده</th><th>زمان</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var t in _tags)
+                        {
+                            <tr style="@(t.TagId == _trendTag ? "background:var(--mud-palette-action-default-hover)" : "")">
+                                <td>@(t.DisplayName ?? t.Name)</td>
+                                <td class="ltr" style="font-size:.72rem">@_addresses.GetValueOrDefault(t.TagId)</td>
+                                <td style="font-size:.72rem">@_types.GetValueOrDefault(t.TagId)</td>
+                                <td style="font-size:.72rem">@_purposes.GetValueOrDefault(t.TagId)</td>
+                                <td class="num"><b>@(t.StringValue ?? Fmt.N(t.Value, 2))</b> <small>@t.Unit</small> @(t.QualityGood ? "" : "⚠")</td>
+                                <td style="font-size:.72rem">@Fmt.Time(t.Timestamp)</td>
+                                <td><MudIconButton Icon="@Icons.Material.Filled.ShowChart" Size="Size.Small" OnClick="() => TrendAsync(t.TagId)" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+            @if (_trend.Count > 0)
+            {
+                <MudPaper Class="card pa-4"><div class="card-title">روند ۲ ساعت اخیر</div><NChart Series="_trend" Height="260" TimeAxis="true" /></MudPaper>
+            }
+        }
+        else
+        {
+            <MudPaper Class="card pa-8 mud-text-secondary">یک دستگاه را انتخاب کنید.</MudPaper>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<NovinERP.Domain.IIoT.Device> _devices = [];
+    private NovinERP.Domain.IIoT.Device? _selected;
+    private List<TagValueDto> _tags = [];
+    private Dictionary<Guid, string> _addresses = [], _types = [], _purposes = [];
+    private DeviceTestResult? _test;
+    private bool _testing;
+    private Guid _trendTag;
+    private List<NSeries> _trend = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (_devices.Count > 0) await SelectAsync(_devices[0]);
+        Bus.Telemetry += OnTelemetry;
+        Bus.DeviceStatus += OnDevice;
+    }
+
+    private async Task LoadAsync() => _devices = await Db.Devices.AsNoTracking().Include(d => d.Tags).OrderByDescending(d => d.IsEnabled).ThenBy(d => d.Code).ToListAsync();
+
+    private async Task SelectAsync(NovinERP.Domain.IIoT.Device d)
+    {
+        _selected = d;
+        _test = null;
+        _trend = [];
+        var tags = await Db.DeviceTags.AsNoTracking().Where(t => t.DeviceId == d.Id).OrderBy(t => t.Purpose).ToListAsync();
+        _tags = tags.Select(Monitor.ToTagDto).ToList();
+        _addresses = tags.ToDictionary(t => t.Id, t => t.Address);
+        _types = tags.ToDictionary(t => t.Id, t => NovinERP.Application.Common.EnumExtensions.Title(t.DataType));
+        _purposes = tags.ToDictionary(t => t.Id, t => NovinERP.Application.Common.EnumExtensions.Title(t.Purpose));
+    }
+
+    private async Task TestAsync()
+    {
+        _testing = true;
+        _test = await Gateway.TestAsync(_selected!.Id);
+        _testing = false;
+    }
+
+    private async Task RestartAsync()
+    {
+        await Gateway.RestartDeviceAsync(_selected!.Id);
+        Snackbar.Add("درایور دستگاه مجدداً راه‌اندازی شد.", MudSeverity.Success);
+    }
+
+    private async Task TrendAsync(Guid tagId)
+    {
+        _trendTag = tagId;
+        var from = DateTime.UtcNow.AddHours(-2);
+        var pts = await Db.TagSamples.AsNoTracking().Where(s => s.TagId == tagId && s.Timestamp >= from).OrderBy(s => s.Timestamp).ToListAsync();
+        _trend = [new NSeries(_tags.First(t => t.TagId == tagId).DisplayName ?? "", pts.Select(p => new NPoint("", (decimal)p.Value, p.Timestamp)).ToList(), "area")];
+    }
+
+    private void OnTelemetry(IReadOnlyList<TelemetryDto> values) => InvokeAsync(() =>
+    {
+        if (_selected is null) return;
+        var map = values.Where(v => v.DeviceId == _selected.Id).ToDictionary(v => v.TagId);
+        if (map.Count == 0) return;
+        _tags = _tags.Select(t => map.TryGetValue(t.TagId, out var v) ? t with { Value = v.Value, StringValue = v.StringValue, Timestamp = v.Timestamp, QualityGood = v.QualityGood } : t).ToList();
+        StateHasChanged();
+    });
+
+    private void OnDevice(DeviceStatusDto d) => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose()
+    {
+        Bus.Telemetry -= OnTelemetry;
+        Bus.DeviceStatus -= OnDevice;
+    }
+}

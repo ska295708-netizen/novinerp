@@ -1,0 +1,80 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:NovinERP.Desktop.ViewModels"
+        xmlns:v="using:NovinERP.Desktop.Views"
+        x:Class="NovinERP.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="نوین ERP — اتوماسیون یکپارچه تولید" Width="1440" Height="900" MinWidth="1100" MinHeight="700"
+        WindowStartupLocation="CenterScreen" WindowState="Maximized" Icon="/Assets/novinerp.ico">
+    <Window.DataTemplates>
+        <DataTemplate DataType="vm:DashboardViewModel"><v:DashboardView /></DataTemplate>
+        <DataTemplate DataType="vm:MachinesViewModel"><v:MachinesView /></DataTemplate>
+        <DataTemplate DataType="vm:WorkOrdersViewModel"><v:WorkOrdersView /></DataTemplate>
+        <DataTemplate DataType="vm:TerminalViewModel"><v:TerminalView /></DataTemplate>
+        <DataTemplate DataType="vm:InventoryViewModel"><v:InventoryView /></DataTemplate>
+        <DataTemplate DataType="vm:AlarmsViewModel"><v:AlarmsView /></DataTemplate>
+        <DataTemplate DataType="vm:RemoteViewModel"><v:RemoteView /></DataTemplate>
+        <DataTemplate DataType="vm:ReportsViewModel"><v:ReportsView /></DataTemplate>
+        <DataTemplate DataType="vm:DataViewModel"><v:DataView /></DataTemplate>
+        <DataTemplate DataType="vm:SettingsViewModel"><v:SettingsView /></DataTemplate>
+    </Window.DataTemplates>
+
+    <DockPanel Background="{DynamicResource PageBg}">
+        <!-- نوار بالا -->
+        <Border DockPanel.Dock="Top" Height="58" Padding="16,0">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Color="#0F172A" Offset="0" />
+                    <GradientStop Color="#1E3A8A" Offset="0.6" />
+                    <GradientStop Color="#312E81" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image Source="/Assets/logo.png" Width="34" Height="34" />
+                    <TextBlock Text="نوین ERP" Foreground="White" FontSize="20" FontWeight="Black" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding CurrentPage.Title}" Foreground="#BFDBFE" FontSize="14" VerticalAlignment="Center" Margin="16,0,0,0" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding LastAlarm}" Foreground="#FCA5A5" VerticalAlignment="Center" HorizontalAlignment="Center" FontWeight="Bold" />
+                <TextBlock Grid.Column="2" Text="{Binding Clock}" Foreground="White" VerticalAlignment="Center" Margin="12,0" />
+                <Button Grid.Column="3" Command="{Binding GoAlarmsCommand}" Background="Transparent" Margin="4,0" ToolTip.Tip="آلارم‌های فعال">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <PathIcon Data="{StaticResource Icon.Warning}" Foreground="#FCA5A5" />
+                        <TextBlock Text="{Binding ActiveAlarms}" Foreground="White" FontWeight="Bold" />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="4" Command="{Binding ToggleThemeCommand}" Background="Transparent" ToolTip.Tip="حالت روشن/تیره">
+                    <PathIcon Data="{StaticResource Icon.DarkMode}" Foreground="White" />
+                </Button>
+                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Ellipse Width="10" Height="10" Fill="{Binding Connected, Converter={x:Static v:Converters.ConnectedBrush}}" />
+                    <TextBlock Text="{Binding UserName}" Foreground="White" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- نوار وضعیت -->
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0" Padding="12,4">
+            <StackPanel Orientation="Horizontal" Spacing="16">
+                <TextBlock Text="{Binding Connection}" FontSize="12" Classes="subtitle" />
+                <TextBlock Text="{Binding Server}" FontSize="12" Classes="subtitle" FlowDirection="LeftToRight" />
+            </StackPanel>
+        </Border>
+
+        <!-- منوی کناری -->
+        <Border DockPanel.Dock="Right" Width="230" Background="{DynamicResource SideBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1,0,0,0">
+            <ListBox Classes="nav" ItemsSource="{Binding Navigation}" SelectedItem="{Binding SelectedNav}" Background="Transparent" Margin="0,8">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NavItem">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <PathIcon Data="{Binding Icon, Converter={x:Static v:Converters.IconGeometry}}" Width="20" Height="20" Foreground="{StaticResource Brand}" />
+                            <TextBlock Text="{Binding Title}" FontSize="14" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <ContentControl Content="{Binding CurrentPage}" Margin="20" />
+    </DockPanel>
+</Window>

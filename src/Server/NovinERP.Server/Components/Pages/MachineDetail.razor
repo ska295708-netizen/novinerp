@@ -1,0 +1,211 @@
+@page "/machines/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.Production.View)]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Dashboard.MachineMonitorService Monitor
+@inject NovinERP.Application.Production.WorkOrderService WorkOrders
+@inject NovinERP.Application.Production.OeeService Oee
+@inject NovinERP.Application.Maintenance.MaintenanceService Maintenance
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+
+<PageTitle>@(_m?.Name ?? "ماشین") | نوین ERP</PageTitle>
+@if (_m is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <PageHeader Title="@_m.Name" Icon="@Icons.Material.Filled.PrecisionManufacturing" Subtitle="@($"{_m.Code} · {_m.WorkCenter}")">
+        <Actions>
+            <MudChip T="string" Size="Size.Large" Style="@($"background:{Fmt.StateHex(_m.State)};color:#fff")"><span class="state-dot live" style="background:#fff;color:#fff;margin-left:8px"></span>@_m.StateTitle — @Fmt.Ago(_m.StateSince)</MudChip>
+            @if (User.HasPermission(Permissions.Production.Report))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.TimerOff" OnClick="DowntimeAsync">ثبت/تعیین دلیل توقف</MudButton>
+            }
+            @if (User.HasPermission(Permissions.Maintenance.Request))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Build" OnClick="MaintenanceAsync">درخواست تعمیر</MudButton>
+            }
+        </Actions>
+    </PageHeader>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" lg="4">
+            <MudPaper Class="card pa-4" Style="height:100%">
+                <div class="card-title">OEE شیفت جاری</div>
+                <Gauge Value="_m.Oee" Label="OEE" Height="220" />
+                <MudGrid Spacing="0">
+                    <MudItem xs="4"><Gauge Value="_m.Availability" Label="دسترسی" Height="140" Color="#0284c7" /></MudItem>
+                    <MudItem xs="4"><Gauge Value="_m.Performance" Label="عملکرد" Height="140" Color="#7c3aed" /></MudItem>
+                    <MudItem xs="4"><Gauge Value="_m.Quality" Label="کیفیت" Height="140" Color="#16a34a" /></MudItem>
+                </MudGrid>
+                @if (_m.CurrentWorkOrder is not null)
+                {
+                    <MudAlert Severity="MudSeverity.Info" Dense="true" Class="mt-2">در حال تولید: <b>@_m.CurrentWorkOrder</b> — @_m.CurrentItem (@Fmt.Pct(_m.CurrentProgress ?? 0))</MudAlert>
+                }
+                <div class="d-flex justify-space-between mt-2"><span class="mud-text-secondary">شمارنده کل</span><b class="num">@_m.TotalCount.ToString("#,0")</b></div>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" lg="8">
+            <MudPaper Class="card pa-4" Style="height:100%">
+                <div class="d-flex justify-space-between align-center flex-wrap gap-2">
+                    <div class="card-title"><MudIcon Icon="@Icons.Material.Filled.ShowChart" Color="Color.Primary" /> روند سنسور</div>
+                    <div class="d-flex gap-2">
+                        <MudSelect T="Guid" Value="_trendTag" ValueChanged="OnTrendTag" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:220px">
+                            @foreach (var t in _m.Tags.Where(t => t.Purpose is not ("Command")))
+                            {
+                                <MudSelectItem Value="t.TagId">@(t.DisplayName ?? t.Name)</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudSelect T="int" Value="_hours" ValueChanged="OnHours" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:130px">
+                            <MudSelectItem Value="1">۱ ساعت</MudSelectItem>
+                            <MudSelectItem Value="8">۸ ساعت</MudSelectItem>
+                            <MudSelectItem Value="24">۲۴ ساعت</MudSelectItem>
+                            <MudSelectItem Value="168">۷ روز</MudSelectItem>
+                        </MudSelect>
+                    </div>
+                </div>
+                <NChart Series="_trend" Height="330" TimeAxis="true" Lines="_trendLines" />
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="card pa-0">
+                <div class="card-title pa-4 pb-2"><MudIcon Icon="@Icons.Material.Filled.Sensors" Color="Color.Primary" /> مقادیر زنده تگ‌ها</div>
+                <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                    <thead><tr><th>تگ</th><th>مقدار</th><th>واحد</th><th>محدوده</th><th>زمان</th><th>کیفیت</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in _m.Tags)
+                        {
+                            <tr>
+                                <td>@(t.DisplayName ?? t.Name)</td>
+                                <td class="num"><b>@(t.StringValue ?? Fmt.N(t.Value, 2))</b></td>
+                                <td>@t.Unit</td>
+                                <td class="num" style="font-size:.72rem">@(t.Min.HasValue || t.Max.HasValue ? $"{t.Min} – {t.Max}" : "")</td>
+                                <td style="font-size:.72rem">@Fmt.Time(t.Timestamp)</td>
+                                <td>@(t.QualityGood ? "🟢" : "🔴")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="card pa-4 mb-3">
+                <div class="card-title mb-3"><MudIcon Icon="@Icons.Material.Filled.SettingsRemote" Color="Color.Primary" /> کنترل از راه دور</div>
+                @if (User.HasPermission(Permissions.RemoteControl.View))
+                {
+                    <RemotePanel MachineId="Id" />
+                }
+                else
+                {
+                    <MudText Class="mud-text-secondary">مجوز کنترل از راه دور ندارید.</MudText>
+                }
+            </MudPaper>
+            <MudPaper Class="card pa-0">
+                <div class="card-title pa-4 pb-2"><MudIcon Icon="@Icons.Material.Filled.TimerOff" Color="Color.Error" /> توقفات ۷ روز اخیر</div>
+                <MudTable Items="_downtimes" Dense="true" Elevation="0" Height="260px" FixedHeader="true">
+                    <HeaderContent><MudTh>شروع</MudTh><MudTh>مدت (دقیقه)</MudTh><MudTh>دلیل</MudTh><MudTh>منبع</MudTh></HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@Fmt.DateTime(context.StartTime)</MudTd>
+                        <MudTd Class="num">@Fmt.N(context.DurationMinutes)@(context.EndTime is null ? " ⏳" : "")</MudTd>
+                        <MudTd>@(context.Reason ?? "—")</MudTd>
+                        <MudTd>@context.Source</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private MachineStatusDto? _m;
+    private List<DowntimeDto> _downtimes = [];
+    private Guid _trendTag;
+    private int _hours = 1;
+    private List<NSeries> _trend = [];
+    private List<NLine>? _trendLines;
+    private Timer? _timer;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+        _trendTag = _m?.Tags.FirstOrDefault(t => t.Purpose == "Temperature")?.TagId ?? _m?.Tags.FirstOrDefault()?.TagId ?? Guid.Empty;
+        await LoadTrendAsync();
+        Bus.Telemetry -= OnTelemetry; Bus.Telemetry += OnTelemetry;
+        Bus.MachineState -= OnState; Bus.MachineState += OnState;
+        _timer?.Dispose();
+        _timer = new Timer(_ => InvokeAsync(async () => { await LoadAsync(); await LoadTrendAsync(); StateHasChanged(); }), null, 20_000, 20_000);
+    }
+
+    private async Task LoadAsync()
+    {
+        _m = (await Monitor.GetStatusesAsync(Id)).FirstOrDefault();
+        if (_m is not null)
+        {
+            var tags = await Db.DeviceTags.AsNoTracking().Include(t => t.Device).Where(t => t.Device!.MachineId == Id).ToListAsync();
+            _m = _m with { Tags = tags.OrderBy(t => t.Purpose).Select(Monitor.ToTagDto).ToList() };
+        }
+        _downtimes = await WorkOrders.GetDowntimesAsync(Id, DateTime.UtcNow.AddDays(-7), DateTime.UtcNow);
+    }
+
+    private async Task LoadTrendAsync()
+    {
+        if (_trendTag == Guid.Empty) return;
+        var from = DateTime.UtcNow.AddHours(-_hours);
+        List<NPoint> points;
+        if (_hours > 72)
+            points = (await Db.TagHourlyAggregates.AsNoTracking().Where(a => a.TagId == _trendTag && a.Hour >= from).OrderBy(a => a.Hour).ToListAsync())
+                .Select(a => new NPoint("", (decimal)Math.Round(a.Avg, 3), a.Hour)).ToList();
+        else
+            points = (await Db.TagSamples.AsNoTracking().Where(s => s.TagId == _trendTag && s.Timestamp >= from).OrderBy(s => s.Timestamp).Take(3000).ToListAsync())
+                .Select(s => new NPoint("", (decimal)Math.Round(s.Value, 3), s.Timestamp)).ToList();
+        var tag = _m?.Tags.FirstOrDefault(t => t.TagId == _trendTag);
+        _trend = [new NSeries(tag?.DisplayName ?? "مقدار", points, "area", "#2563eb")];
+        _trendLines = tag?.Max is { } max ? [new NLine(max, "حد بالا", "#dc2626")] : null;
+    }
+
+    private async Task OnTrendTag(Guid id) { _trendTag = id; await LoadTrendAsync(); }
+    private async Task OnHours(int h) { _hours = h; await LoadTrendAsync(); }
+
+    private void OnTelemetry(IReadOnlyList<TelemetryDto> values) => InvokeAsync(() =>
+    {
+        if (_m is null) return;
+        var mine = values.Where(v => v.MachineId == Id).ToDictionary(v => v.TagId);
+        if (mine.Count == 0) return;
+        _m = _m with { Tags = _m.Tags.Select(t => mine.TryGetValue(t.TagId, out var v) ? t with { Value = v.Value, StringValue = v.StringValue, Timestamp = v.Timestamp, QualityGood = v.QualityGood } : t).ToList() };
+        StateHasChanged();
+    });
+
+    private void OnState(MachineStateChangedDto s)
+    {
+        if (s.MachineId != Id || _m is null) return;
+        InvokeAsync(() => { _m = _m with { State = s.State, StateTitle = s.StateTitle, StateSince = s.Since }; StateHasChanged(); });
+    }
+
+    private async Task DowntimeAsync()
+    {
+        var p = new DialogParameters<DowntimeDialog> { { x => x.MachineId, Id } };
+        var dlg = await Dialogs.ShowAsync<DowntimeDialog>("ثبت توقف", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task MaintenanceAsync()
+    {
+        var p = new DialogParameters<MaintenanceRequestDialog> { { x => x.MachineId, Id } };
+        var dlg = await Dialogs.ShowAsync<MaintenanceRequestDialog>("درخواست تعمیر", p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if ((await dlg.Result) is { Canceled: false }) await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        Bus.Telemetry -= OnTelemetry;
+        Bus.MachineState -= OnState;
+        _timer?.Dispose();
+    }
+}

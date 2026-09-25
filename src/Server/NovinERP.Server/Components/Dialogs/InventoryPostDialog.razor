@@ -1,0 +1,66 @@
+@inject NovinERP.Application.Inventory.InventoryService Inventory
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent><div class="d-flex align-center gap-2"><MudIcon Icon="@Icons.Material.Filled.SyncAlt" Color="Color.Primary" /> <MudText Typo="Typo.h6">ثبت تراکنش انبار</MudText></div></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudSelect T="string" @bind-Value="_type" Label="نوع تراکنش" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("PurchaseReceipt")">رسید خرید</MudSelectItem>
+                    <MudSelectItem Value="@("SalesIssue")">حواله فروش</MudSelectItem>
+                    <MudSelectItem Value="@("Transfer")">انتقال بین انبارها</MudSelectItem>
+                    <MudSelectItem Value="@("ProductionIssue")">حواله مصرف تولید</MudSelectItem>
+                    <MudSelectItem Value="@("AdjustmentIn")">تعدیل مثبت</MudSelectItem>
+                    <MudSelectItem Value="@("AdjustmentOut")">تعدیل منفی</MudSelectItem>
+                    <MudSelectItem Value="@("Scrap")">ضایعات</MudSelectItem>
+                    <MudSelectItem Value="@("SalesReturn")">برگشت از فروش</MudSelectItem>
+                    <MudSelectItem Value="@("PurchaseReturn")">برگشت به تأمین‌کننده</MudSelectItem>
+                    <MudSelectItem Value="@("MaintenanceIssue")">مصرف تعمیرات</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12"><LookupField Route="items" Label="کالا *" @bind-Value="_itemId" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6"><LookupField Route="warehouses" Label="@(_type == "Transfer" ? "انبار مبدأ *" : "انبار *")" @bind-Value="_warehouseId" Required="true" /></MudItem>
+            @if (_type == "Transfer")
+            {
+                <MudItem xs="12" sm="6"><LookupField Route="warehouses" Label="انبار مقصد *" @bind-Value="_toWarehouseId" Required="true" /></MudItem>
+            }
+            <MudItem xs="6" sm="3"><MudNumericField T="decimal" @bind-Value="_qty" Label="مقدار *" Variant="Variant.Outlined" Min="0" /></MudItem>
+            @if (_type is "PurchaseReceipt" or "AdjustmentIn")
+            {
+                <MudItem xs="6" sm="3"><MudNumericField T="decimal?" @bind-Value="_cost" Label="بهای واحد" Variant="Variant.Outlined" Min="0" /></MudItem>
+            }
+            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_lot" Label="شماره بچ/لات" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="_ref" Label="شماره مرجع (فاکتور، حواله...)" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12"><MudTextField T="string" @bind-Value="_remarks" Label="شرح" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_itemId is null || _warehouseId is null || _qty <= 0)">ثبت</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid? ItemId { get; set; }
+    private string _type = "PurchaseReceipt";
+    private Guid? _itemId, _warehouseId, _toWarehouseId;
+    private decimal _qty;
+    private decimal? _cost;
+    private string? _lot, _ref, _remarks;
+
+    protected override void OnInitialized() => _itemId = ItemId;
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var r = await Inventory.PostAsync(new InventoryPostRequest(_type, _itemId!.Value, _warehouseId!.Value, _qty, _cost, _toWarehouseId, _lot, null, "Manual", null, _ref, _remarks));
+            if (!r.Success) { Snackbar.Add(r.Message ?? "خطا", MudSeverity.Error); return; }
+            Snackbar.Add(r.Message ?? "ثبت شد", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

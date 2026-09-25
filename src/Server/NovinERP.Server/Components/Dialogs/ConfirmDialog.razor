@@ -1,0 +1,47 @@
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@(Icon ?? Icons.Material.Filled.HelpOutline)" Color="Color" />
+            <MudText Typo="Typo.h6">@Title</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body1">@Message</MudText>
+        @if (AskReason)
+        {
+            <MudTextField T="string" @bind-Value="_reason" Label="@ReasonLabel" Variant="Variant.Outlined" Lines="2" Class="mt-4" Required="ReasonRequired" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color" OnClick="Ok" Disabled="@(ReasonRequired && string.IsNullOrWhiteSpace(_reason))">@OkText</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = "تأیید";
+    [Parameter] public string Message { get; set; } = "آیا مطمئن هستید؟";
+    [Parameter] public string OkText { get; set; } = "تأیید";
+    [Parameter] public Color Color { get; set; } = Color.Primary;
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public bool AskReason { get; set; }
+    [Parameter] public bool ReasonRequired { get; set; }
+    [Parameter] public string ReasonLabel { get; set; } = "دلیل / توضیحات";
+    private string? _reason;
+
+    private void Ok() => MudDialog.Close(DialogResult.Ok(_reason ?? ""));
+
+    public static async Task<(bool Ok, string? Reason)> ShowAsync(IDialogService dialogs, string title, string message, Color color = Color.Primary,
+        string okText = "تأیید", bool askReason = false, bool reasonRequired = false, string? icon = null)
+    {
+        var p = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Title, title }, { x => x.Message, message }, { x => x.Color, color }, { x => x.OkText, okText },
+            { x => x.AskReason, askReason }, { x => x.ReasonRequired, reasonRequired }, { x => x.Icon, icon }
+        };
+        var dlg = await dialogs.ShowAsync<ConfirmDialog>(title, p, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var result = await dlg.Result;
+        return result is { Canceled: false } ? (true, result.Data as string) : (false, null);
+    }
+}

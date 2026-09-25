@@ -1,0 +1,57 @@
+@inject NovinERP.Application.Maintenance.MaintenanceService Maintenance
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent><div class="d-flex align-center gap-2"><MudIcon Icon="@Icons.Material.Filled.Build" Color="Color.Secondary" /> <MudText Typo="Typo.h6">درخواست تعمیر / گزارش خرابی</MudText></div></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            @if (MachineId is null)
+            {
+                <MudItem xs="12"><LookupField Route="machines" Label="ماشین *" @bind-Value="_machineId" Required="true" /></MudItem>
+            }
+            <MudItem xs="12"><MudTextField T="string" @bind-Value="_title" Label="عنوان مشکل *" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12"><MudTextField T="string" @bind-Value="_desc" Label="شرح" Variant="Variant.Outlined" Lines="3" /></MudItem>
+            <MudItem xs="6">
+                <MudSelect T="string" @bind-Value="_type" Label="نوع" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("Corrective")">اصلاحی</MudSelectItem>
+                    <MudSelectItem Value="@("Emergency")">اضطراری</MudSelectItem>
+                    <MudSelectItem Value="@("Inspection")">بازرسی</MudSelectItem>
+                    <MudSelectItem Value="@("Calibration")">کالیبراسیون</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="string" @bind-Value="_priority" Label="اولویت" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("Normal")">عادی</MudSelectItem>
+                    <MudSelectItem Value="@("High")">بالا</MudSelectItem>
+                    <MudSelectItem Value="@("Urgent")">فوری</MudSelectItem>
+                    <MudSelectItem Value="@("Critical")">بحرانی</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12"><MudSwitch T="bool" @bind-Value="_stopped" Color="Color.Error" Label="ماشین متوقف شده است (ثبت خودکار توقف)" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SaveAsync" Disabled="@(string.IsNullOrWhiteSpace(_title) || (_machineId ?? MachineId) is null)">ثبت درخواست</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid? MachineId { get; set; }
+    private Guid? _machineId;
+    private string? _title, _desc;
+    private string _type = "Corrective", _priority = "High";
+    private bool _stopped;
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var r = await Maintenance.CreateRequestAsync(new MaintenanceRequestDto((MachineId ?? _machineId)!.Value, _title!, _desc, _type, _priority, _stopped));
+            Snackbar.Add(r.Message ?? "ثبت شد", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+}

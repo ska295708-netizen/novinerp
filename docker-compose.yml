@@ -1,0 +1,53 @@
+# استقرار کامل نوین ERP: سرور وب/API + PostgreSQL + کارگزار MQTT
+# اجرا:  cp .env.example .env  (و مقادیر را تغییر دهید)  سپس  docker compose up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # ظرفیت اتصال بیش از سقف Connection Pool سرور (۱۰۰) تا pg_dump پشتیبان‌گیری و ابزارهای مدیریتی هم جا داشته باشند
+    command: ["postgres", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_DB: novinerp
+      POSTGRES_USER: novinerp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD را در فایل .env تنظیم کنید}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U novinerp -d novinerp"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqttdata:/mosquitto/data
+
+  server:
+    build: .
+    image: novinerp/server:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    environment:
+      Database__Provider: PostgreSQL
+      Database__ConnectionString: Host=postgres;Database=novinerp;Username=novinerp;Password=${POSTGRES_PASSWORD}
+      Database__SeedDemoData: ${SEED_DEMO_DATA:-true}
+      Database__AdminPassword: ${ADMIN_PASSWORD:-Admin@123}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY را (حداقل ۳۲ کاراکتر تصادفی) در فایل .env تنظیم کنید}
+      Notifications__SmtpHost: ${SMTP_HOST:-}
+      TZ: Asia/Tehran
+    volumes:
+      - novinerp-data:/app/data
+
+volumes:
+  pgdata:
+  mqttdata:
+  novinerp-data:

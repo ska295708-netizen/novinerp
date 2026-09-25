@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>NovinERP.Server</RootNamespace>
+    <UserSecretsId>novinerp-server</UserSecretsId>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Infrastructure\NovinERP.Infrastructure\NovinERP.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\NovinERP.IIoT\NovinERP.IIoT.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\NovinERP.Migrations.Sqlite\NovinERP.Migrations.Sqlite.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\NovinERP.Migrations.SqlServer\NovinERP.Migrations.SqlServer.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\NovinERP.Migrations.PostgreSql\NovinERP.Migrations.PostgreSql.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="MudBlazor" />
+    <PackageReference Include="Blazor-ApexCharts" />
+  </ItemGroup>
+</Project>

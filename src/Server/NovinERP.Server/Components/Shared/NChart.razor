@@ -1,0 +1,110 @@
+@using ApexCharts
+@* نمودار عمومی مبتنی بر ApexCharts با پشتیبانی RTL، فونت فارسی، حالت تیره و خطوط مرجع (هدف، UCL، LCL) *@
+
+@if (Series.Count == 0 || Series.All(s => s.Points.Count == 0))
+{
+    <div class="d-flex align-center justify-center mud-text-secondary" style="height:@(Height)px">داده‌ای برای نمایش وجود ندارد</div>
+}
+else
+{
+    <div @key="_key" style="direction:ltr">
+        <ApexChart TItem="NPoint" Options="_options" Height="@Height" XAxisType="@(TimeAxis ? XAxisType.Datetime : XAxisType.Category)">
+            @foreach (var s in Series)
+            {
+                <ApexPointSeries TItem="NPoint" Items="s.Points" Name="@s.Name" SeriesType="@Map(s.Type)"
+                                 XValue="@(p => TimeAxis && p.Time.HasValue ? (object)p.Time.Value : p.Label)" YValue="@(p => p.Value)" />
+            }
+        </ApexChart>
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<NSeries> Series { get; set; } = [];
+    [Parameter] public int Height { get; set; } = 300;
+    [Parameter] public bool Stacked { get; set; }
+    [Parameter] public bool Horizontal { get; set; }
+    [Parameter] public bool TimeAxis { get; set; }
+    [Parameter] public bool DataLabels { get; set; }
+    [Parameter] public double? YMin { get; set; }
+    [Parameter] public double? YMax { get; set; }
+    [Parameter] public IReadOnlyList<NLine>? Lines { get; set; }
+    [Parameter] public IReadOnlyList<string>? Colors { get; set; }
+    [Parameter] public bool SecondaryAxis { get; set; }
+    [Parameter] public bool ShowLegend { get; set; } = true;
+    [CascadingParameter(Name = "DarkMode")] public bool Dark { get; set; }
+
+    private ApexChartOptions<NPoint> _options = new();
+    private int _key;
+
+    private static readonly List<string> Palette = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#475569"];
+
+    protected override void OnParametersSet()
+    {
+        _key = HashCode.Combine(Series.Count, Series.Sum(s => s.Points.Count), Series.SelectMany(s => s.Points).Sum(p => (double)(p.Value ?? 0)), Dark, Lines?.Count ?? 0, Stacked);
+        var colors = Colors?.ToList() ?? Series.Select((s, i) => s.Color ?? Palette[i % Palette.Count]).ToList();
+        var single = Series.Count == 1 && Series[0].Type is "donut" or "pie";
+        if (single) colors = Colors?.ToList() ?? Series[0].Points.Select((_, i) => Palette[i % Palette.Count]).ToList();
+
+        _options = new ApexChartOptions<NPoint>
+        {
+            Chart = new Chart
+            {
+                Stacked = Stacked,
+                FontFamily = "Vazirmatn, Tahoma",
+                Toolbar = new Toolbar { Show = !single },
+                Background = "transparent",
+                Animations = new Animations { Enabled = true, Speed = 350 },
+                Zoom = new Zoom { Enabled = TimeAxis }
+            },
+            Theme = new Theme { Mode = Dark ? Mode.Dark : Mode.Light },
+            Colors = colors,
+            Legend = new Legend { Show = ShowLegend, Position = LegendPosition.Bottom, FontFamily = "Vazirmatn" },
+            DataLabels = new ApexCharts.DataLabels { Enabled = DataLabels || single },
+            Grid = new Grid { BorderColor = Dark ? "#1e293b" : "#e2e8f0", StrokeDashArray = 4 },
+            Stroke = new Stroke { Curve = Curve.Smooth, Width = Series.Any(s => s.Type is "line" or "area") ? 3 : 0 },
+            PlotOptions = new PlotOptions
+            {
+                Bar = new PlotOptionsBar { Horizontal = Horizontal, BorderRadius = 4, ColumnWidth = "55%" },
+                Pie = new PlotOptionsPie { Donut = new PlotOptionsDonut { Size = "62%" } }
+            },
+            Tooltip = new ApexCharts.Tooltip { Theme = Dark ? Mode.Dark : Mode.Light },
+            Fill = Series.Any(s => s.Type == "area") ? new Fill { Type = new List<FillType> { FillType.Gradient }, Gradient = new FillGradient { OpacityFrom = 0.45, OpacityTo = 0.05 } } : null
+        };
+
+        if (!single)
+        {
+            var yaxes = new List<YAxis> { new() { Min = YMin, Max = YMax, DecimalsInFloat = 1, Labels = new YAxisLabels { Style = new AxisLabelStyle { FontFamily = "Vazirmatn" } } } };
+            if (SecondaryAxis && Series.Count > 1)
+                yaxes.Add(new YAxis { Opposite = true, Min = 0, Max = 100, DecimalsInFloat = 0, SeriesName = Series[^1].Name });
+            _options.Yaxis = yaxes;
+            _options.Xaxis = TimeAxis
+                ? new XAxis { Labels = new XAxisLabels { DatetimeUTC = false, Style = new AxisLabelStyle { FontFamily = "Vazirmatn" } } }
+                : new XAxis { Labels = new XAxisLabels { Rotate = -35, Style = new AxisLabelStyle { FontFamily = "Vazirmatn" } } };
+        }
+
+        if (Lines is { Count: > 0 })
+        {
+            _options.Annotations = new Annotations
+            {
+                Yaxis = Lines.Select(l => new AnnotationsYAxis
+                {
+                    Y = l.Y,
+                    BorderColor = l.Color,
+                    StrokeDashArray = l.Dashed ? 6 : 0,
+                    Label = new Label { Text = l.Label, BorderColor = l.Color, Style = new Style { Color = "#fff", Background = l.Color, FontFamily = "Vazirmatn" } }
+                }).ToList()
+            };
+        }
+    }
+
+    private static SeriesType Map(string t) => t switch
+    {
+        "line" => SeriesType.Line,
+        "area" => SeriesType.Area,
+        "donut" => SeriesType.Donut,
+        "pie" => SeriesType.Pie,
+        "radialBar" => SeriesType.RadialBar,
+        "scatter" => SeriesType.Scatter,
+        _ => SeriesType.Bar
+    };
+}

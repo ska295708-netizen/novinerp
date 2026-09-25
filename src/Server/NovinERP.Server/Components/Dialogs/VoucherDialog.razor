@@ -1,0 +1,99 @@
+@using NovinERP.Application.Finance
+@inject FinanceQueryService Query
+@inject LedgerService Ledger
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_date" Label="تاریخ سند" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="8"><MudTextField T="string" @bind-Value="_description" Label="شرح سند *" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>
+        <MudSimpleTable Dense="true" Class="mt-3" Elevation="0">
+            <thead><tr><th style="width:34%">حساب معین</th><th>طرف حساب</th><th>شرح ردیف</th><th style="width:14%">بدهکار</th><th style="width:14%">بستانکار</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var l in _lines)
+                {
+                    <tr>
+                        <td>
+                            <MudAutocomplete T="AccountDto" Value="@_accounts.FirstOrDefault(a => a.Id == l.AccountId)" ValueChanged="@(a => l.AccountId = a?.Id)"
+                                             SearchFunc="SearchAccounts" ToStringFunc="@(a => a is null ? "" : $"{a.Code} - {a.Name}")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </td>
+                        <td>
+                            @if (Requires(l.AccountId) is { } route)
+                            {
+                                <LookupField Route="@route" @bind-Value="l.PartyId" Label="@(route == "customers" ? "مشتری *" : "تأمین‌کننده *")" />
+                            }
+                        </td>
+                        <td><MudTextField T="string" @bind-Value="l.Description" Variant="Variant.Outlined" Margin="Margin.Dense" /></td>
+                        <td><MudNumericField T="decimal" @bind-Value="l.Debit" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Format="#,0" HideSpinButtons="true" /></td>
+                        <td><MudNumericField T="decimal" @bind-Value="l.Credit" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Format="#,0" HideSpinButtons="true" /></td>
+                        <td><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => _lines.Remove(l))" /></td>
+                    </tr>
+                }
+                <tr>
+                    <td colspan="3"><MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _lines.Add(new()))">ردیف جدید</MudButton></td>
+                    <td class="num"><b>@Fmt.Money(_lines.Sum(l => l.Debit))</b></td>
+                    <td class="num"><b>@Fmt.Money(_lines.Sum(l => l.Credit))</b></td>
+                    <td></td>
+                </tr>
+            </tbody>
+        </MudSimpleTable>
+        @if (Difference != 0)
+        {
+            <MudAlert Severity="MudSeverity.Warning" Dense="true" Class="mt-2">اختلاف بدهکار و بستانکار: @Fmt.Money(Math.Abs(Difference))</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => SaveAsync(false))" Disabled="!Valid">ذخیره پیش‌نویس</MudButton>
+        @if (User.HasPermission(Permissions.Finance.Post))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => SaveAsync(true))" Disabled="!Valid">ثبت و قطعی</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    private sealed class Line { public Guid? AccountId; public Guid? PartyId; public string? Description; public decimal Debit; public decimal Credit; }
+    private List<AccountDto> _accounts = [];
+    private readonly List<Line> _lines = [new(), new()];
+    private DateTime? _date = DateTime.Today;
+    private string? _description;
+
+    private decimal Difference => _lines.Sum(l => l.Debit) - _lines.Sum(l => l.Credit);
+    private bool Valid => !string.IsNullOrWhiteSpace(_description) && Difference == 0 && _lines.Count(l => l.AccountId.HasValue && (l.Debit > 0 || l.Credit > 0)) >= 2;
+
+    protected override async Task OnInitializedAsync() => _accounts = await Query.AccountsAsync(true);
+
+    private Task<IEnumerable<AccountDto>> SearchAccounts(string? text, CancellationToken ct) =>
+        Task.FromResult(string.IsNullOrWhiteSpace(text) ? _accounts.AsEnumerable()
+            : _accounts.Where(a => a.Code.StartsWith(text, StringComparison.Ordinal) || a.Name.Contains(text, StringComparison.OrdinalIgnoreCase)));
+
+    private string? Requires(Guid? accountId) => _accounts.FirstOrDefault(a => a.Id == accountId)?.SystemKey switch
+    {
+        AccountKeys.Receivables => "customers",
+        AccountKeys.Payables => "suppliers",
+        _ => null
+    };
+
+    private async Task SaveAsync(bool post)
+    {
+        try
+        {
+            var date = NovinERP.Contracts.PersianDate.ToUtc((_date ?? DateTime.Today).Date.AddHours(12));
+            var lines = _lines.Where(l => l.AccountId.HasValue && (l.Debit > 0 || l.Credit > 0)).Select(l => new LineSpec(l.AccountId!.Value, l.Debit, l.Credit, l.Description,
+                Requires(l.AccountId) switch { "customers" => NovinERP.Domain.Finance.PartyType.Customer, "suppliers" => NovinERP.Domain.Finance.PartyType.Supplier, _ => NovinERP.Domain.Finance.PartyType.None },
+                l.PartyId));
+            var e = await Ledger.CreateAsync(date, _description!, NovinERP.Domain.Finance.JournalSource.Manual, null, lines, post);
+            Snackbar.Add($"سند {e.Number} {(post ? "ثبت و قطعی" : "ذخیره")} شد.", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(e.Id));
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException or NovinERP.Application.Abstractions.NotFoundException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+}

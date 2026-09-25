@@ -1,0 +1,115 @@
+# ساخت و آزمون خودکار همه نسخه‌ها: سرور/وب، دسکتاپ، اندروید و Docker
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  server:
+    name: Server, web & tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Restore
+        run: dotnet restore NovinERP.sln
+      - name: Build
+        run: dotnet build NovinERP.sln -c Release --no-restore
+      - name: PostgreSQL client (pg_dump/pg_restore for backup tests)
+        run: pg_dump --version || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - name: Unit & integration tests
+        run: dotnet test tests/NovinERP.Tests -c Release --no-build --logger "trx;LogFileName=results.trx"
+        env:
+          NOVIN_TEST_POSTGRES: Host=localhost;Database=novinerp_ci;Username=postgres;Password=ci-password
+      - name: Check for missing EF Core migrations
+        run: |
+          dotnet tool install --global dotnet-ef --version "10.*"
+          for p in Sqlite SqlServer PostgreSql; do
+            dotnet ef migrations has-pending-model-changes \
+              --project src/Infrastructure/NovinERP.Migrations.$p \
+              --startup-project src/Infrastructure/NovinERP.Migrations.$p --configuration Release --no-build
+          done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: test-results
+          path: tests/NovinERP.Tests/TestResults/*.trx
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Clients/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+      - uses: actions/upload-artifact@v5
+        with:
+          name: novinerp-android-debug
+          path: src/Clients/android/app/build/outputs/apk/debug/*.apk
+
+  desktop:
+    name: Desktop (${{ matrix.rid }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-x64, linux-x64, osx-arm64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish
+        run: ./deploy/publish-desktop.sh ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: novinerp-desktop-${{ matrix.rid }}
+          path: publish/desktop/${{ matrix.rid }}
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: novinerp/server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

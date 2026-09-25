@@ -1,0 +1,104 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NovinERP.Desktop.ViewModels"
+             xmlns:c="using:NovinERP.Contracts"
+             xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+             x:Class="NovinERP.Desktop.Views.DashboardView"
+             x:DataType="vm:DashboardViewModel">
+    <ScrollViewer>
+        <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Text="داشبورد مدیریتی کارخانه" Classes="title" />
+                    <TextBlock Text="{Binding Updated}" Classes="subtitle" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="primary" Command="{Binding LoadCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource Icon.Refresh}" Foreground="White" Width="16" /><TextBlock Text="بازخوانی" /></StackPanel>
+                </Button>
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding Kpis}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:KpiItem">
+                        <Border Classes="card" Margin="6" BorderThickness="0,0,4,0" BorderBrush="{Binding Accent}">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding Title}" Classes="kpiTitle" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="{Binding Value}" Classes="kpiValue" Foreground="{Binding Accent}" />
+                                    <TextBlock Text="{Binding Unit}" Classes="kpiTitle" VerticalAlignment="Bottom" Margin="0,0,0,6" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding Footer}" FontSize="11" Classes="subtitle" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Grid ColumnDefinitions="2*,1*" Height="360">
+                <Border Classes="card" Margin="6">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="روند تولید ۱۴ روز اخیر" FontWeight="Bold" Margin="0,0,0,8" />
+                        <lvc:CartesianChart Series="{Binding ProductionSeries}" XAxes="{Binding ProductionAxes}" LegendPosition="Bottom" FlowDirection="LeftToRight" />
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="1" Classes="card" Margin="6">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                            <TextBlock Text="OEE امروز:" FontWeight="Bold" />
+                            <TextBlock Text="{Binding PlantOee}" FontWeight="Black" Foreground="{StaticResource Brand}" />
+                        </StackPanel>
+                        <lvc:PieChart Series="{Binding OeeSeries}" LegendPosition="Bottom" FlowDirection="LeftToRight" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock Text="وضعیت زنده ماشین‌آلات" FontWeight="Bold" FontSize="16" />
+            <ItemsControl ItemsSource="{Binding Machines}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MachineTile">
+                        <Border Classes="card" Margin="6" BorderThickness="0,5,0,0" BorderBrush="{Binding StateBrush}">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="15" />
+                                    <Border Grid.Column="1" Background="{Binding StateBrush}" CornerRadius="10" Padding="10,2">
+                                        <TextBlock Text="{Binding StateTitle}" Foreground="White" FontSize="12" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Text="{Binding WorkOrder}" FontSize="12" />
+                                <ProgressBar Value="{Binding Progress}" Maximum="100" Height="6" />
+                                <TextBlock Text="{Binding Oee}" FontWeight="Bold" Foreground="{Binding OeeBrush}" />
+                                <TextBlock Text="{Binding Tags}" FontSize="11" Classes="subtitle" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Grid ColumnDefinitions="*,*" Height="340">
+                <Border Classes="card" Margin="6">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="پارتوی توقفات (دقیقه، ۷ روز)" FontWeight="Bold" Margin="0,0,0,8" />
+                        <lvc:CartesianChart Series="{Binding DowntimeSeries}" YAxes="{Binding DowntimeAxes}" FlowDirection="LeftToRight" />
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="1" Classes="card" Margin="6">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="آلارم‌های فعال" FontWeight="Bold" Margin="0,0,0,8" />
+                        <ListBox ItemsSource="{Binding Alarms}" Background="Transparent">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="c:AlarmDto">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Message}" FontWeight="Bold" />
+                                        <TextBlock Text="{Binding Machine}" Classes="subtitle" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

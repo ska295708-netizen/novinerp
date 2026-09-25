@@ -1,0 +1,40 @@
+@* فیلد انتخاب ارجاع (لیست کشویی با جست‌وجو) برای هر موجودیت *@
+@inject NovinERP.Application.Data.EntityCrudService Crud
+@inject NovinERP.Application.Data.EntityRegistry Registry
+
+<MudAutocomplete T="LookupItem" Label="@Label" Value="_selected" ValueChanged="OnChanged" SearchFunc="SearchAsync"
+                 ToStringFunc="@(i => i?.Text)" Variant="Variant.Outlined" Dense="true" Clearable="true" Required="Required"
+                 ResetValueOnEmptyText="true" MaxItems="50" Disabled="Disabled" Class="@Class" ShowProgressIndicator="true" />
+
+@code {
+    [Parameter, EditorRequired] public string Route { get; set; } = "";
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Class { get; set; }
+    private LookupItem? _selected;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Value is null || Value == Guid.Empty) { _selected = null; return; }
+        if (_selected?.Id == Value) return;
+        var d = Registry.ByRoute(Route);
+        if (d is null) return;
+        var texts = await Crud.GetTextsAsync(d.Type, [Value.Value], CancellationToken.None);
+        _selected = new LookupItem(Value.Value, texts.GetValueOrDefault(Value.Value, Value.Value.ToString()));
+    }
+
+    private async Task<IEnumerable<LookupItem>> SearchAsync(string text, CancellationToken ct)
+    {
+        var d = Registry.ByRoute(Route);
+        return d is null ? [] : await Crud.LookupAsync(d, text, 50, ct);
+    }
+
+    private async Task OnChanged(LookupItem? item)
+    {
+        _selected = item;
+        await ValueChanged.InvokeAsync(item?.Id);
+    }
+}

@@ -1,0 +1,29 @@
+<div class="kpi">
+    <div class="kpi-icon" style="background:@(Bg);color:@(Fg)"><MudIcon Icon="@IconMap.For(Kpi.Icon)" /></div>
+    <div class="kpi-title">@Kpi.Title</div>
+    <div class="kpi-value num" style="direction:rtl">@Fmt.N(Kpi.Value, 1)<span class="kpi-unit">@Kpi.Unit</span></div>
+    <div class="kpi-foot">
+        @if (Kpi.Change is { } c)
+        {
+            <span class="@(c >= 0 ? "up" : "down")">@(c >= 0 ? "▲" : "▼") @Fmt.N(Math.Abs(c), 1)</span>
+            <span>نسبت به دیروز</span>
+        }
+        else if (Kpi.Target is { } t)
+        {
+            <span>هدف: @Fmt.N(t, 1)</span>
+        }
+        else
+        {
+            <span>&nbsp;</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public KpiDto Kpi { get; set; } = default!;
+    private string Fg => Kpi.Color switch
+    {
+        "success" => "#16a34a", "error" => "#dc2626", "warning" => "#ea580c", "info" => "#0284c7", "secondary" => "#7c3aed", _ => "#2563eb"
+    };
+    private string Bg => Fg + "1f";
+}

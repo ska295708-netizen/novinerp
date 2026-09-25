@@ -1,0 +1,162 @@
+@using NovinERP.Application.Finance
+@inject InvoiceService Invoices
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" @bind-Value="_type" Label="نوع فاکتور" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("Sales")">فروش</MudSelectItem>
+                    <MudSelectItem Value="@("Purchase")">خرید</MudSelectItem>
+                    <MudSelectItem Value="@("SalesReturn")">برگشت از فروش</MudSelectItem>
+                    <MudSelectItem Value="@("PurchaseReturn")">برگشت از خرید</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            @if (_type is "Sales" or "Purchase")
+            {
+                <MudItem xs="12" sm="8">
+                    <MudRadioGroup T="bool" @bind-Value="_fromOrder">
+                        <MudRadio T="bool" Value="true" Color="Color.Primary">از روی سفارش</MudRadio>
+                        <MudRadio T="bool" Value="false" Color="Color.Primary">ورود دستی اقلام</MudRadio>
+                    </MudRadioGroup>
+                </MudItem>
+            }
+            @if (FromOrder)
+            {
+                <MudItem xs="12" sm="6">
+                    <LookupField Route="@(_type == "Sales" ? "sales-orders" : "purchase-orders")" @bind-Value="_orderId" Label="@(_type == "Sales" ? "سفارش فروش *" : "سفارش خرید *")" />
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" sm="6">
+                    @if (IsSales) { <LookupField Route="customers" @bind-Value="_partyId" Label="مشتری *" /> }
+                    else { <LookupField Route="suppliers" @bind-Value="_partyId" Label="تأمین‌کننده *" /> }
+                </MudItem>
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_date" Label="تاریخ" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="6" sm="3"><MudTextField T="string" @bind-Value="_external" Label="شماره فاکتور طرف مقابل" Variant="Variant.Outlined" /></MudItem>
+            }
+            <MudItem xs="12" sm="6" Class="d-flex align-center">
+                <MudSwitch T="bool" @bind-Value="_moveInventory" Color="Color.Primary"
+                           Label="@(IsSales ? (_type == "Sales" ? "صدور حواله خروج از انبار" : "رسید برگشت به انبار") : (_type == "Purchase" ? "صدور رسید ورود به انبار" : "حواله برگشت از انبار"))" />
+            </MudItem>
+            @if (_moveInventory)
+            {
+                <MudItem xs="12" sm="6"><LookupField Route="warehouses" @bind-Value="_warehouseId" Label="انبار *" /></MudItem>
+            }
+        </MudGrid>
+
+        @if (!FromOrder)
+        {
+            <MudSimpleTable Dense="true" Class="mt-3" Elevation="0">
+                <thead><tr><th style="width:28%">کالا / خدمت</th><th>شرح</th><th>مقدار</th><th>فی (ریال)</th><th>تخفیف ٪</th><th>مالیات ٪</th><th>مبلغ</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var l in _lines)
+                    {
+                        <tr>
+                            <td><LookupField Route="items" Value="l.ItemId" ValueChanged="@((Guid? v) => ItemChangedAsync(l, v))" /></td>
+                            <td><MudTextField T="string" @bind-Value="l.Description" Variant="Variant.Outlined" Margin="Margin.Dense" /></td>
+                            <td><MudNumericField T="decimal" @bind-Value="l.Quantity" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" HideSpinButtons="true" /></td>
+                            <td><MudNumericField T="decimal" @bind-Value="l.UnitPrice" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Format="#,0" HideSpinButtons="true" /></td>
+                            <td><MudNumericField T="decimal" @bind-Value="l.Discount" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="100" HideSpinButtons="true" /></td>
+                            <td><MudNumericField T="decimal" @bind-Value="l.Tax" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="100" HideSpinButtons="true" /></td>
+                            <td class="num">@Fmt.Money(l.Total)</td>
+                            <td><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => _lines.Remove(l))" /></td>
+                        </tr>
+                    }
+                    <tr>
+                        <td colspan="6"><MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _lines.Add(new() { Tax = _vat }))">ردیف جدید</MudButton></td>
+                        <td class="num"><b>@Fmt.Money(_lines.Sum(l => l.Total))</b></td><td></td>
+                    </tr>
+                </tbody>
+            </MudSimpleTable>
+            <div class="d-flex gap-4 justify-end mt-2" style="font-size:.85rem">
+                <span>جمع: <b>@Fmt.Money(_lines.Sum(l => l.Gross))</b></span>
+                <span>تخفیف: <b>@Fmt.Money(_lines.Sum(l => l.DiscountAmount))</b></span>
+                <span>مالیات و عوارض: <b>@Fmt.Money(_lines.Sum(l => l.TaxAmount))</b></span>
+                <span>قابل پرداخت: <b>@Fmt.Money(_lines.Sum(l => l.Total))</b></span>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => SaveAsync(false))" Disabled="!Valid">ذخیره پیش‌نویس</MudButton>
+        @if (User.HasPermission(Permissions.Finance.Post))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => SaveAsync(true))" Disabled="!Valid">ثبت و قطعی</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private sealed class Line
+    {
+        public Guid? ItemId; public string? Description; public decimal Quantity = 1; public decimal UnitPrice; public decimal Discount; public decimal Tax;
+        public decimal Gross => Quantity * UnitPrice;
+        public decimal DiscountAmount => Math.Round(Gross * Discount / 100, 0);
+        public decimal TaxAmount => Math.Round((Gross - DiscountAmount) * Tax / 100, 0);
+        public decimal Total => Gross - DiscountAmount + TaxAmount;
+    }
+
+    private string _type = "Sales";
+    private bool _fromOrder = true;
+    private Guid? _orderId, _partyId, _warehouseId;
+    private bool _moveInventory = true;
+    private DateTime? _date = DateTime.Today;
+    private string? _external;
+    private decimal _vat = 10;
+    private readonly List<Line> _lines = [];
+
+    private bool IsSales => _type is "Sales" or "SalesReturn";
+    private bool FromOrder => _fromOrder && _type is "Sales" or "Purchase";
+    private bool Valid => (!_moveInventory || _warehouseId.HasValue) && (FromOrder
+        ? _orderId.HasValue
+        : _partyId.HasValue && _lines.Count > 0 && _lines.All(l => l.Quantity > 0 && (l.ItemId.HasValue || !string.IsNullOrWhiteSpace(l.Description))));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _vat = await FinanceSettings.VatRateAsync(Db, default);
+        _lines.Add(new Line { Tax = _vat });
+    }
+
+    private async Task ItemChangedAsync(Line l, Guid? itemId)
+    {
+        l.ItemId = itemId;
+        if (itemId is null) return;
+        var item = await Db.Items.FindAsync(itemId.Value);
+        if (item is null) return;
+        l.Description ??= item.Name;
+        if (l.UnitPrice == 0) l.UnitPrice = IsSales ? item.SalesPrice : item.LastPurchasePrice > 0 ? item.LastPurchasePrice : item.StandardCost;
+    }
+
+    private async Task SaveAsync(bool post)
+    {
+        try
+        {
+            var warehouse = _moveInventory ? _warehouseId : null;
+            NovinERP.Domain.Finance.Invoice invoice;
+            if (FromOrder)
+            {
+                invoice = await Invoices.FromOrderAsync(new InvoiceFromOrderRequest(_orderId!.Value, _type, _moveInventory, warehouse, post));
+            }
+            else
+            {
+                var date = NovinERP.Contracts.PersianDate.ToUtc((_date ?? DateTime.Today).Date.AddHours(12));
+                invoice = await Invoices.CreateAsync(new CreateInvoiceRequest(_type, IsSales ? _partyId : null, IsSales ? null : _partyId,
+                    _lines.Select(l => new InvoiceLineInput(l.ItemId, l.Description, l.Quantity, l.UnitPrice, l.Discount, l.Tax)).ToList(),
+                    date, null, _external, _moveInventory, warehouse, Post: post));
+            }
+            Snackbar.Add($"فاکتور {invoice.Number} {(post ? "صادر و قطعی" : "ذخیره")} شد.", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(invoice.Id));
+        }
+        catch (Exception ex) when (ex is NovinERP.Application.Abstractions.BusinessException or NovinERP.Application.Abstractions.ForbiddenException or NovinERP.Application.Abstractions.NotFoundException)
+        {
+            Snackbar.Add(ex.Message, MudSeverity.Error);
+        }
+    }
+}

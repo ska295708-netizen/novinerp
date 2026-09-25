@@ -1,0 +1,130 @@
+@page "/planning/schedule"
+@attribute [Authorize(Policy = Permissions.Planning.View)]
+@inject NovinERP.Application.Planning.SchedulingService Scheduling
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>زمان‌بندی و گانت | نوین ERP</PageTitle>
+<PageHeader Title="زمان‌بندی پیشرفته تولید (APS) و نمودار گانت" Icon="@Icons.Material.Filled.ViewTimeline"
+            Subtitle="زمان‌بندی پیشرو با ظرفیت محدود، رعایت ترتیب عملیات، ظرفیت موازی، ساعات کاری و قواعد اولویت">
+    <Actions>
+        <MudSelect T="string" @bind-Value="_strategy" Label="قاعده اولویت" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="min-width:230px">
+            <MudSelectItem Value="@("EDD")">EDD — زودترین موعد تحویل</MudSelectItem>
+            <MudSelectItem Value="@("PRIORITY")">اولویت سفارش</MudSelectItem>
+            <MudSelectItem Value="@("SPT")">SPT — کوتاه‌ترین زمان پردازش</MudSelectItem>
+            <MudSelectItem Value="@("SLACK")">کمترین زمان شناوری (Slack)</MudSelectItem>
+            <MudSelectItem Value="@("FIFO")">FIFO — اولین ورودی</MudSelectItem>
+        </MudSelect>
+        <MudSwitch T="bool" @bind-Value="_finite" Color="Color.Primary" Label="ظرفیت محدود" />
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Preview" OnClick="() => RunAsync(false)">شبیه‌سازی</MudButton>
+        @if (User.HasPermission(Permissions.Planning.Schedule))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="() => RunAsync(true)">اعمال برنامه</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (_result is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid Spacing="3" Class="mb-2">
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">عملیات زمان‌بندی‌شده</div><div class="kpi-value">@_result.Bars.Count</div></div></MudItem>
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">سفارش‌های دارای تأخیر</div><div class="kpi-value" style="color:@(_result.LateOrders > 0 ? "#dc2626" : "#16a34a")">@_result.LateOrders</div></div></MudItem>
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">پایان افق برنامه</div><div class="kpi-value" style="font-size:1.2rem">@Fmt.DateTime(_result.Horizon)</div></div></MudItem>
+        <MudItem xs="6" md="3"><div class="kpi"><div class="kpi-title">گلوگاه</div><div class="kpi-value" style="font-size:1.1rem;color:#ea580c">@(_result.Resources.OrderByDescending(r => r.LoadPercent).FirstOrDefault()?.Name)</div></div></MudItem>
+    </MudGrid>
+
+    <div class="gantt">
+        <div class="gantt-inner">
+            <div class="gantt-header">
+                <div class="gantt-res-col">مرکز کاری / بار</div>
+                <div class="gantt-days">
+                    @for (var d = 0; d < _days; d++)
+                    {
+                        var day = _start.AddDays(d);
+                        <div class="gantt-day" style="right:@(d * 100.0 / _days)%;width:@(100.0 / _days)%;@(PersianDate.ToLocal(day).DayOfWeek == DayOfWeek.Friday ? "background:rgba(239,68,68,.06)" : "")">@PersianDate.ToLocal(day).ToShamsiLong(false).Split(' ').Take(3).Aggregate((a, b) => a + " " + b)</div>
+                    }
+                </div>
+            </div>
+            @foreach (var r in _result.Resources)
+            {
+                <div class="gantt-row">
+                    <div class="gantt-res-col">
+                        <div>@r.Name</div>
+                        <MudProgressLinear Value="@Math.Min(100, r.LoadPercent)" Color="@(r.LoadPercent > 90 ? Color.Error : r.LoadPercent > 70 ? Color.Warning : Color.Success)" Size="Size.Small" Rounded="true" Class="mt-1" />
+                        <small class="mud-text-secondary">بار: @Fmt.Pct(r.LoadPercent)</small>
+                    </div>
+                    <div class="gantt-track" style="height:@(Math.Max(46, Lanes(r.Id) * 38 + 8))px">
+                        @if (_nowPct is > 0 and < 100) { <div class="gantt-now" style="right:@(_nowPct)%"></div> }
+                        @foreach (var (bar, lane) in LaneBars(r.Id))
+                        {
+                            <MudTooltip Text="@($"{bar.Label}\n{Fmt.DateTime(bar.Start)} ← {Fmt.DateTime(bar.End)}\nپیشرفت: {bar.Progress}%")">
+                                <div class="gantt-bar" style="right:@Pos(bar.Start)%;width:@Width(bar)%;top:@(7 + lane * 38)px;background:@bar.Color" @onclick="@(() => Nav.NavigateTo($"/work-orders/{bar.WorkOrderId}"))">
+                                    <div class="prog" style="width:@(bar.Progress)%"></div>
+                                    <span>@bar.WorkOrderNumber @(bar.IsLate ? "⚠" : "")</span>
+                                </div>
+                            </MudTooltip>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+    <MudText Typo="Typo.caption" Class="mt-2 d-block mud-text-secondary">روی هر نوار کلیک کنید تا جزئیات دستور کار باز شود. نوارهای قرمز از موعد تحویل عقب هستند. خط قرمز عمودی: اکنون.</MudText>
+
+    <MudPaper Class="card pa-4 mt-4">
+        <div class="card-title mb-2"><MudIcon Icon="@Icons.Material.Filled.StackedLineChart" Color="Color.Primary" /> بار در برابر ظرفیت (۱۴ روز آینده)</div>
+        <NChart Series="_capacity" Height="320" />
+    </MudPaper>
+}
+
+@code {
+    private ScheduleResultDto? _result;
+    private string _strategy = "EDD";
+    private bool _finite = true;
+    private DateTime _start;
+    private int _days = 7;
+    private double _nowPct;
+    private List<NSeries> _capacity = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RunAsync(false);
+        var cap = await Scheduling.CapacityLoadAsync(14);
+        _capacity = cap.GroupBy(c => c.WorkCenter).Select(g => new NSeries(g.Key, g.OrderBy(c => c.Day).Select(c => new NPoint(c.Day.ToShamsi()[5..], (decimal)c.LoadPercent)).ToList(), "bar")).ToList();
+    }
+
+    private async Task RunAsync(bool apply)
+    {
+        try
+        {
+            _result = await Scheduling.ScheduleAsync(new ScheduleRequest(null, _finite, _strategy), apply);
+            _start = PersianDate.ToUtc(PersianDate.ToLocal(DateTime.UtcNow).Date);
+            var end = _result.Bars.Count == 0 ? _start.AddDays(7) : _result.Bars.Max(b => b.End);
+            _days = Math.Clamp((int)Math.Ceiling((end - _start).TotalDays) + 1, 3, 45);
+            _nowPct = Pos(DateTime.UtcNow);
+            if (apply) Snackbar.Add("برنامه زمان‌بندی روی دستورات کار اعمال شد.", MudSeverity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private double Pos(DateTime t) => Math.Clamp((t - _start).TotalMinutes / (_days * 1440.0) * 100, 0, 100);
+    private double Width(GanttBarDto b) => Math.Max(0.4, Pos(b.End) - Pos(b.Start));
+
+    private IEnumerable<(GanttBarDto, int)> LaneBars(Guid resource)
+    {
+        var lanes = new List<DateTime>();
+        foreach (var b in _result!.Bars.Where(b => b.ResourceId == resource).OrderBy(b => b.Start))
+        {
+            var lane = lanes.FindIndex(end => end <= b.Start);
+            if (lane < 0) { lanes.Add(b.End); lane = lanes.Count - 1; } else lanes[lane] = b.End;
+            yield return (b, lane);
+        }
+    }
+
+    private int Lanes(Guid resource) => Math.Max(1, LaneBars(resource).Select(x => x.Item2).DefaultIfEmpty(0).Max() + 1);
+}

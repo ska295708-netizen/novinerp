@@ -1,0 +1,53 @@
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Production.WorkOrderService WorkOrders
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent><div class="d-flex align-center gap-2"><MudIcon Icon="@Icons.Material.Filled.TimerOff" Color="Color.Error" /> <MudText Typo="Typo.h6">ثبت دلیل توقف</MudText></div></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">دلیل توقف را انتخاب کنید. اگر توقفی باز (مثلاً ثبت‌شده توسط سنسور) وجود داشته باشد، دلیل به همان توقف اختصاص می‌یابد.</MudText>
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var r in _reasons)
+            {
+                <MudButton Variant="@(_reason == r.Id ? Variant.Filled : Variant.Outlined)" Style="@($"border-color:{r.Color};{(_reason == r.Id ? $"background:{r.Color};color:#fff" : $"color:{r.Color}")}")"
+                           OnClick="() => _reason = r.Id" Class="terminal-btn" Size="Size.Large">@r.Name</MudButton>
+            }
+        </div>
+        <MudTextField T="string" @bind-Value="_remarks" Label="توضیحات" Variant="Variant.Outlined" Class="mt-4" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="EndAsync">پایان توقف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="SaveAsync" Disabled="_reason is null">ثبت توقف</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid MachineId { get; set; }
+    private List<(Guid Id, string Name, string Color)> _reasons = [];
+    private Guid? _reason;
+    private string? _remarks;
+
+    protected override async Task OnInitializedAsync() =>
+        _reasons = (await Db.DowntimeReasons.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.Category).ToListAsync()).Select(r => (r.Id, r.Name, r.Color ?? "#475569")).ToList();
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var r = await WorkOrders.RecordDowntimeAsync(new DowntimeRequest(MachineId, _reason, null, null, _remarks));
+            Snackbar.Add(r.Message ?? "ثبت شد", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private async Task EndAsync()
+    {
+        await WorkOrders.EndDowntimeAsync(MachineId);
+        Snackbar.Add("توقف پایان یافت.", MudSeverity.Success);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

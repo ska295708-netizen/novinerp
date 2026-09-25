@@ -1,0 +1,47 @@
+@using ApexCharts
+@* شاخص دایره‌ای (برای OEE، دسترسی‌پذیری، عملکرد، کیفیت) *@
+<div style="direction:ltr" @key="_key">
+    <ApexChart TItem="NPoint" Options="_options" Height="@Height">
+        <ApexPointSeries TItem="NPoint" Items="_data" Name="@Label" SeriesType="SeriesType.RadialBar" XValue="@(p => p.Label)" YValue="@(p => p.Value)" />
+    </ApexChart>
+</div>
+
+@code {
+    [Parameter] public double Value { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? Color { get; set; }
+    [Parameter] public int Height { get; set; } = 200;
+    [CascadingParameter(Name = "DarkMode")] public bool Dark { get; set; }
+    private List<NPoint> _data = [];
+    private ApexChartOptions<NPoint> _options = new();
+    private int _key;
+
+    protected override void OnParametersSet()
+    {
+        _key = HashCode.Combine(Math.Round(Value, 1), Dark, Color);
+        _data = [new NPoint(Label, (decimal)Math.Round(Math.Clamp(Value, 0, 100), 1))];
+        var color = Color ?? Fmt.OeeHex(Value);
+        _options = new ApexChartOptions<NPoint>
+        {
+            Chart = new Chart { FontFamily = "Vazirmatn, Tahoma", Background = "transparent", Sparkline = new ChartSparkline { Enabled = false } },
+            Theme = new Theme { Mode = Dark ? Mode.Dark : Mode.Light },
+            Colors = [color],
+            PlotOptions = new PlotOptions
+            {
+                RadialBar = new PlotOptionsRadialBar
+                {
+                    StartAngle = -135, EndAngle = 135,
+                    Hollow = new Hollow { Size = "62%" },
+                    Track = new Track { Background = Dark ? "#1e293b" : "#e2e8f0", StrokeWidth = "100%" },
+                    DataLabels = new RadialBarDataLabels
+                    {
+                        Name = new RadialBarDataLabelsName { Show = true, FontSize = "13px", FontFamily = "Vazirmatn", OffsetY = 22 },
+                        Value = new RadialBarDataLabelsValue { Show = true, FontSize = "26px", FontWeight = "800", FontFamily = "Vazirmatn", OffsetY = -12 }
+                    }
+                }
+            },
+            Stroke = new Stroke { LineCap = LineCap.Round },
+            Labels = [Label]
+        };
+    }
+}

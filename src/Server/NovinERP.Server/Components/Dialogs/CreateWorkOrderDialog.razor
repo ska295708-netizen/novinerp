@@ -1,0 +1,67 @@
+@inject NovinERP.Application.Production.WorkOrderService WorkOrders
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent><div class="d-flex align-center gap-2"><MudIcon Icon="@Icons.Material.Filled.AddTask" Color="Color.Primary" /> <MudText Typo="Typo.h6">دستور کار جدید</MudText></div></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12"><LookupField Route="items" Label="محصول / قطعه تولیدی *" @bind-Value="_itemId" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6"><MudNumericField T="decimal" @bind-Value="_qty" Label="مقدار تولید *" Variant="Variant.Outlined" Min="1" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" @bind-Value="_priority" Label="اولویت" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("Low")">پایین</MudSelectItem>
+                    <MudSelectItem Value="@("Normal")">عادی</MudSelectItem>
+                    <MudSelectItem Value="@("High")">بالا</MudSelectItem>
+                    <MudSelectItem Value="@("Urgent")">فوری</MudSelectItem>
+                    <MudSelectItem Value="@("Critical")">بحرانی</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6"><MudDatePicker @bind-Date="_start" Label="شروع برنامه" Culture="AppTheme.Persian" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudDatePicker @bind-Date="_due" Label="موعد تحویل" Culture="AppTheme.Persian" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12"><LookupField Route="sales-orders" Label="سفارش فروش مرتبط (اختیاری)" @bind-Value="_salesOrderId" /></MudItem>
+            <MudItem xs="12"><MudTextField T="string" @bind-Value="_notes" Label="یادداشت" Variant="Variant.Outlined" Lines="2" /></MudItem>
+            <MudItem xs="12" sm="6"><MudSwitch T="bool" @bind-Value="_release" Color="Color.Primary" Label="آزادسازی فوری برای تولید" /></MudItem>
+            <MudItem xs="12" sm="6"><MudSwitch T="bool" @bind-Value="_children" Color="Color.Secondary" Label="ایجاد خودکار زیرسفارش‌های نیمه‌ساخته کسری" /></MudItem>
+        </MudGrid>
+        <MudAlert Severity="MudSeverity.Info" Dense="true" Class="mt-3">عملیات و مواد مورد نیاز به صورت خودکار از BOM و مسیر تولید پیش‌فرض محصول محاسبه می‌شود.</MudAlert>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">انصراف</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_busy || _itemId is null || _qty <= 0)">
+            @if (_busy) { <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="ml-2" /> } ایجاد دستور کار
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid? ItemId { get; set; }
+    [Parameter] public decimal Quantity { get; set; } = 100;
+    private Guid? _itemId, _salesOrderId;
+    private decimal _qty;
+    private string _priority = "Normal";
+    private DateTime? _start = DateTime.Today, _due = DateTime.Today.AddDays(7);
+    private string? _notes;
+    private bool _release = true, _children, _busy;
+
+    protected override void OnInitialized()
+    {
+        _itemId = ItemId;
+        _qty = Quantity;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        try
+        {
+            var wo = await WorkOrders.CreateAsync(new CreateWorkOrderRequest(_itemId!.Value, _qty,
+                _start.HasValue ? PersianDate.ToUtc(_start.Value.Date.AddHours(7)) : null, _due.HasValue ? PersianDate.ToUtc(_due.Value.Date.AddHours(18)) : null,
+                _priority, _salesOrderId, _release, _children, _notes));
+            Snackbar.Add($"دستور کار {wo.Number} ایجاد شد.", MudSeverity.Success);
+            MudDialog.Close(DialogResult.Ok(wo.Id));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+        finally { _busy = false; }
+    }
+}

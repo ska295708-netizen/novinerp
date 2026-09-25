@@ -1,0 +1,91 @@
+@page "/quality/spc"
+@attribute [Authorize(Policy = Permissions.Quality.View)]
+@using Microsoft.EntityFrameworkCore
+@inject NovinERP.Application.Quality.QualityService Quality
+@inject NovinERP.Application.Abstractions.IAppDbContext Db
+
+<PageTitle>کنترل آماری فرایند | نوین ERP</PageTitle>
+<PageHeader Title="کنترل آماری فرایند (SPC)" Icon="@Icons.Material.Filled.ShowChart" Subtitle="نمودارهای X̄-R / I-MR، شاخص‌های قابلیت Cp، Cpk، Pp، Ppk و قواعد Western Electric">
+    <Actions>
+        <MudSelect T="Guid" Value="_charId" ValueChanged="OnChar" Label="مشخصه کیفی" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:320px">
+            @foreach (var c in _chars) { <MudSelectItem Value="c.Id">@c.Text</MudSelectItem> }
+        </MudSelect>
+        <MudSelect T="int" Value="_n" ValueChanged="OnN" Label="تعداد زیرگروه" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:140px">
+            <MudSelectItem Value="25">۲۵</MudSelectItem><MudSelectItem Value="50">۵۰</MudSelectItem><MudSelectItem Value="100">۱۰۰</MudSelectItem>
+        </MudSelect>
+    </Actions>
+</PageHeader>
+
+@if (_spc is not null)
+{
+    var ooc = _spc.Points.Count(p => p.OutOfControl);
+    <MudGrid Spacing="3" Class="mb-1">
+        <MudItem xs="6" md="2"><div class="kpi"><div class="kpi-title">Cp</div><div class="kpi-value" style="color:@CapColor(_spc.Cp)">@_spc.Cp</div><div class="kpi-foot">قابلیت بالقوه</div></div></MudItem>
+        <MudItem xs="6" md="2"><div class="kpi"><div class="kpi-title">Cpk</div><div class="kpi-value" style="color:@CapColor(_spc.Cpk)">@_spc.Cpk</div><div class="kpi-foot">@(_spc.Cpk >= 1.33 ? "فرایند توانا" : _spc.Cpk >= 1 ? "مرزی" : "ناتوان")</div></div></MudItem>
+        <MudItem xs="6" md="2"><div class="kpi"><div class="kpi-title">Pp / Ppk</div><div class="kpi-value" style="font-size:1.3rem">@_spc.Pp / @_spc.Ppk</div><div class="kpi-foot">عملکرد بلندمدت</div></div></MudItem>
+        <MudItem xs="6" md="2"><div class="kpi"><div class="kpi-title">میانگین کل</div><div class="kpi-value num" style="font-size:1.3rem">@_spc.GrandMean</div><div class="kpi-foot">اسمی: @_spc.Nominal @_spc.Unit</div></div></MudItem>
+        <MudItem xs="6" md="2"><div class="kpi"><div class="kpi-title">انحراف معیار</div><div class="kpi-value num" style="font-size:1.3rem">@_spc.StdDev</div><div class="kpi-foot">@_spc.SampleCount نمونه</div></div></MudItem>
+        <MudItem xs="6" md="2"><div class="kpi"><div class="kpi-title">نقاط خارج از کنترل</div><div class="kpi-value" style="color:@(ooc > 0 ? "#dc2626" : "#16a34a")">@ooc</div><div class="kpi-foot">LSL @_spc.Lsl — USL @_spc.Usl</div></div></MudItem>
+
+        <MudItem xs="12" lg="8">
+            <MudPaper Class="card pa-4">
+                <div class="card-title">نمودار میانگین (X̄) — UCL: @_spc.Ucl · CL: @_spc.GrandMean · LCL: @_spc.Lcl</div>
+                <NChart Series="_xbar" Height="300" Lines="_xLines" ShowLegend="false" />
+            </MudPaper>
+            <MudPaper Class="card pa-4 mt-3">
+                <div class="card-title">نمودار دامنه (R) — UCL: @_spc.UclR · R̄: @_spc.MeanRange</div>
+                <NChart Series="_range" Height="220" Lines="_rLines" ShowLegend="false" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" lg="4">
+            <MudPaper Class="card pa-4">
+                <div class="card-title">هیستوگرام و حدود مشخصه</div>
+                <NChart Series="_hist" Height="300" ShowLegend="false" />
+            </MudPaper>
+            <MudPaper Class="card pa-0 mt-3">
+                <div class="card-title pa-4 pb-2">نقاط هشدار (قواعد Western Electric)</div>
+                <MudList T="string" Dense="true">
+                    @foreach (var p in _spc.Points.Where(p => p.OutOfControl))
+                    {
+                        <MudListItem T="string" Icon="@Icons.Material.Filled.Warning" IconColor="Color.Error">زیرگروه @p.Subgroup (@Fmt.DateTime(p.Time)): @p.Rule — میانگین @p.Mean</MudListItem>
+                    }
+                    @if (ooc == 0) { <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">فرایند تحت کنترل آماری است.</MudListItem> }
+                </MudList>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private List<LookupItem> _chars = [];
+    private Guid _charId;
+    private int _n = 50;
+    private SpcResultDto? _spc;
+    private List<NSeries> _xbar = [], _range = [], _hist = [];
+    private List<NLine> _xLines = [], _rLines = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Db.QualityCharacteristics.AsNoTracking().Where(c => c.Type == NovinERP.Domain.Common.CharacteristicType.Variable)
+            .Join(Db.InspectionPlans, c => c.InspectionPlanId, p => p.Id, (c, p) => new { c.Id, c.Name, Plan = p.Name }).ToListAsync();
+        _chars = list.Select(c => new LookupItem(c.Id, $"{c.Name} ({c.Plan})")).ToList();
+        if (_chars.Count > 0) await OnChar(_chars[0].Id);
+    }
+
+    private async Task OnChar(Guid id) { _charId = id; await LoadAsync(); }
+    private async Task OnN(int n) { _n = n; await LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        _spc = await Quality.GetSpcAsync(_charId, _n);
+        _xbar = [new NSeries("میانگین", _spc.Points.Select(p => new NPoint(p.Subgroup.ToString(), (decimal)p.Mean)).ToList(), "line", "#2563eb")];
+        _range = [new NSeries("دامنه", _spc.Points.Select(p => new NPoint(p.Subgroup.ToString(), (decimal)p.Range)).ToList(), "line", "#7c3aed")];
+        _hist = [new NSeries("فراوانی", _spc.Histogram.Select(h => new NPoint(Math.Round((h.From + h.To) / 2, 3).ToString(), h.Count)).ToList(), "bar", "#0891b2")];
+        _xLines = [new NLine(_spc.Ucl, "UCL", "#dc2626"), new NLine(_spc.GrandMean, "CL", "#16a34a", false), new NLine(_spc.Lcl, "LCL", "#dc2626")];
+        if (_spc.Usl is { } usl) _xLines.Add(new NLine(usl, "USL", "#7f1d1d"));
+        if (_spc.Lsl is { } lsl) _xLines.Add(new NLine(lsl, "LSL", "#7f1d1d"));
+        _rLines = [new NLine(_spc.UclR, "UCL", "#dc2626"), new NLine(_spc.MeanRange, "R̄", "#16a34a", false)];
+    }
+
+    private static string CapColor(double c) => c >= 1.33 ? "#16a34a" : c >= 1 ? "#f59e0b" : "#dc2626";
+}

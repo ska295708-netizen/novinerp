@@ -1,0 +1,30 @@
+@* یک بخش از راهنمای کاربری: عنوان، مراحل شماره‌دار، نکته و پیوند به صفحه مربوط *@
+<MudPaper Class="card pa-4 mb-3" Style="height:100%">
+    <div class="d-flex align-center gap-2 mb-1">
+        <div class="card-title">@Section.Title</div>
+        <MudSpacer />
+        @if (Section.Link is not null)
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ChevronLeft" Href="@Section.Link">@Section.LinkText</MudButton>
+        }
+    </div>
+    @if (Subtitle is not null)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Subtitle</MudText>
+    }
+    <ol class="help-steps">
+        @foreach (var step in Section.Steps)
+        {
+            <li>@step</li>
+        }
+    </ol>
+    @if (Section.Note is not null)
+    {
+        <MudAlert Severity="MudSeverity.Warning" Dense="true" Class="mt-2">@Section.Note</MudAlert>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public NovinERP.Server.Components.Pages.HelpPage.Section Section { get; set; } = default!;
+    [Parameter] public string? Subtitle { get; set; }
+}

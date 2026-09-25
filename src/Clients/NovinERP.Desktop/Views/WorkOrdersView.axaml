@@ -1,0 +1,88 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NovinERP.Desktop.ViewModels"
+             xmlns:c="using:NovinERP.Contracts"
+             xmlns:v="using:NovinERP.Desktop.Views"
+             x:Class="NovinERP.Desktop.Views.WorkOrdersView"
+             x:DataType="vm:WorkOrdersViewModel">
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="دستورات کار تولید" Classes="title" />
+                <TextBlock Text="{Binding Message}" Classes="subtitle" Foreground="{Binding IsError, Converter={x:Static v:Converters.ConnectedBrush}}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" Width="170" Margin="6,0" VerticalAlignment="Center" />
+            <TextBox Grid.Column="2" Text="{Binding Search}" Watermark="جست‌وجو..." Width="220" Margin="6,0" VerticalAlignment="Center" />
+            <Button Grid.Column="3" Content="جست‌وجو" Command="{Binding LoadCommand}" Margin="6,0" VerticalAlignment="Center" />
+            <Button Grid.Column="4" Classes="primary" Content="دستور کار جدید" Command="{Binding OpenCreateCommand}" IsVisible="{Binding CanCreate}" VerticalAlignment="Center" />
+        </Grid>
+        <Border DockPanel.Dock="Top" Classes="card" Margin="0,0,0,12" IsVisible="{Binding ShowCreate}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="محصول:" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding Products}" SelectedItem="{Binding NewProduct}" Width="360">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="c:LookupItem"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Text="مقدار:" VerticalAlignment="Center" />
+                <NumericUpDown Value="{Binding NewQty}" Minimum="1" Width="150" FormatString="0" />
+                <Button Classes="success" Content="ایجاد و آزادسازی" Command="{Binding CreateCommand}" />
+            </StackPanel>
+        </Border>
+        <Grid ColumnDefinitions="1.2*,1*">
+            <DataGrid ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" Margin="0,0,12,0">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="شماره" Binding="{Binding Number}" x:DataType="c:WorkOrderDto" />
+                    <DataGridTextColumn Header="محصول" Binding="{Binding ItemName}" x:DataType="c:WorkOrderDto" Width="*" />
+                    <DataGridTextColumn Header="وضعیت" Binding="{Binding StatusTitle}" x:DataType="c:WorkOrderDto" />
+                    <DataGridTextColumn Header="برنامه" Binding="{Binding PlannedQty, StringFormat='{}{0:#,0}'}" x:DataType="c:WorkOrderDto" />
+                    <DataGridTextColumn Header="سالم" Binding="{Binding GoodQty, StringFormat='{}{0:#,0}'}" x:DataType="c:WorkOrderDto" />
+                    <DataGridTextColumn Header="ضایعات" Binding="{Binding ScrapQty, StringFormat='{}{0:#,0}'}" x:DataType="c:WorkOrderDto" />
+                    <DataGridTextColumn Header="پیشرفت٪" Binding="{Binding ProgressPercent}" x:DataType="c:WorkOrderDto" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <Border Grid.Column="1" Classes="card" IsVisible="{Binding Detail, Converter={x:Static v:Converters.NotNull}}">
+                <ScrollViewer>
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="{Binding Detail.Header.Number}" FontSize="20" FontWeight="Black" />
+                        <TextBlock Text="{Binding Detail.Header.ItemName}" />
+                        <WrapPanel>
+                            <Button Classes="primary" Content="آزادسازی" Command="{Binding ActionCommand}" CommandParameter="release" Margin="3" />
+                            <Button Classes="success" Content="شروع" Command="{Binding ActionCommand}" CommandParameter="start" Margin="3" />
+                            <Button Classes="warning" Content="توقف" Command="{Binding ActionCommand}" CommandParameter="hold" Margin="3" />
+                            <Button Content="ادامه" Command="{Binding ActionCommand}" CommandParameter="resume" Margin="3" />
+                            <Button Content="تکمیل" Command="{Binding ActionCommand}" CommandParameter="complete" Margin="3" />
+                            <Button Content="بستن" Command="{Binding ActionCommand}" CommandParameter="close" Margin="3" />
+                        </WrapPanel>
+                        <TextBlock Text="عملیات" FontWeight="Bold" />
+                        <DataGrid ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation}" AutoGenerateColumns="False" MaxHeight="220">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ردیف" Binding="{Binding Sequence}" x:DataType="c:WorkOrderOperationDto" />
+                                <DataGridTextColumn Header="عملیات" Binding="{Binding Name}" x:DataType="c:WorkOrderOperationDto" Width="*" />
+                                <DataGridTextColumn Header="مرکز کاری" Binding="{Binding WorkCenter}" x:DataType="c:WorkOrderOperationDto" />
+                                <DataGridTextColumn Header="وضعیت" Binding="{Binding StatusTitle}" x:DataType="c:WorkOrderOperationDto" />
+                                <DataGridTextColumn Header="سالم" Binding="{Binding GoodQty, StringFormat='{}{0:#,0}'}" x:DataType="c:WorkOrderOperationDto" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <Border Classes="card" IsVisible="{Binding CanReport}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="سالم:" VerticalAlignment="Center" />
+                                <NumericUpDown Value="{Binding GoodQty}" Minimum="0" Width="130" FormatString="0" />
+                                <TextBlock Text="ضایعات:" VerticalAlignment="Center" />
+                                <NumericUpDown Value="{Binding ScrapQty}" Minimum="0" Width="130" FormatString="0" />
+                                <Button Classes="success" Content="ثبت تولید" Command="{Binding ReportCommand}" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="مواد" FontWeight="Bold" />
+                        <DataGrid ItemsSource="{Binding Materials}" AutoGenerateColumns="False" MaxHeight="260">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="کالا" Binding="{Binding ItemName}" x:DataType="c:WorkOrderMaterialDto" Width="*" />
+                                <DataGridTextColumn Header="لازم" Binding="{Binding RequiredQty, StringFormat='{}{0:#,0.##}'}" x:DataType="c:WorkOrderMaterialDto" />
+                                <DataGridTextColumn Header="صادره" Binding="{Binding IssuedQty, StringFormat='{}{0:#,0.##}'}" x:DataType="c:WorkOrderMaterialDto" />
+                                <DataGridTextColumn Header="موجودی" Binding="{Binding AvailableQty, StringFormat='{}{0:#,0.##}'}" x:DataType="c:WorkOrderMaterialDto" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>

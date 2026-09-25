@@ -1,0 +1,113 @@
+@page "/remote"
+@attribute [Authorize(Policy = Permissions.RemoteControl.View)]
+@implements IDisposable
+@inject NovinERP.Application.IIoT.RemoteControlService Remote
+@inject NovinERP.Application.Dashboard.MachineMonitorService Monitor
+@inject NovinERP.Application.Abstractions.ICurrentUser User
+@inject ISnackbar Snackbar
+@inject LiveEventBus Bus
+
+<PageTitle>کنترل از راه دور | نوین ERP</PageTitle>
+<PageHeader Title="مرکز کنترل از راه دور تجهیزات" Icon="@Icons.Material.Filled.SettingsRemote"
+            Subtitle="فرمان‌های ایمن با اینترلاک، محدوده مجاز، تأیید دو نفره (Four-Eyes)، دلیل الزامی و ثبت کامل ممیزی" />
+
+<MudAlert Severity="MudSeverity.Warning" Dense="true" Class="mb-3">
+    هشدار ایمنی: پیش از اجرای فرمان از راه دور از خالی بودن محدوده خطر ماشین اطمینان حاصل کنید. توقف اضطراری هرگز توسط اینترلاک مسدود نمی‌شود.
+</MudAlert>
+
+<MudGrid Spacing="3">
+    @foreach (var m in _machines.Where(m => m.CanRemoteControl))
+    {
+        <MudItem xs="12" md="6" xl="4">
+            <MudPaper Class="card pa-4" Style="height:100%">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <div>
+                        <div class="card-title">@m.Name</div>
+                        <div class="mud-text-secondary" style="font-size:.75rem">@m.WorkCenter</div>
+                    </div>
+                    <MudChip T="string" Style="@($"background:{Fmt.StateHex(m.State)};color:#fff")">@m.StateTitle</MudChip>
+                </div>
+                <div class="tag-grid mb-3">
+                    @foreach (var t in m.Tags.Where(t => t.Purpose is "Temperature" or "Setpoint" or "Pressure" or "FaultCode"))
+                    {
+                        <div class="tag-cell"><div class="t">@(t.DisplayName ?? t.Name)</div><div class="v num">@Fmt.N(t.Value, 1) <small>@t.Unit</small></div></div>
+                    }
+                </div>
+                <RemotePanel MachineId="m.Id" Compact="true" OnExecuted="LoadLogAsync" />
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+<MudPaper Class="card mt-4">
+    <div class="card-title pa-4 pb-0">سوابق و درخواست‌های در انتظار تأیید</div>
+    <MudTable Items="_log" Dense="true" Hover="true" Elevation="0" Height="400px" FixedHeader="true">
+        <HeaderContent><MudTh>زمان</MudTh><MudTh>فرمان</MudTh><MudTh>دستگاه</MudTh><MudTh>مقدار</MudTh><MudTh>درخواست‌کننده</MudTh><MudTh>دلیل</MudTh><MudTh>وضعیت</MudTh><MudTh>تأییدکننده</MudTh><MudTh>نتیجه</MudTh><MudTh></MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd>@Fmt.DateTime(context.RequestedAt)</MudTd>
+            <MudTd>@(context.Command ?? context.Kind)</MudTd>
+            <MudTd>@context.Device</MudTd>
+            <MudTd>@context.Value</MudTd>
+            <MudTd>@context.RequestedBy</MudTd>
+            <MudTd>@context.Reason</MudTd>
+            <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Status switch { "Succeeded" => Color.Success, "Failed" or "Rejected" or "Expired" => Color.Error, "PendingApproval" => Color.Warning, _ => Color.Info })">@context.StatusTitle</MudChip></MudTd>
+            <MudTd>@context.ApprovedBy</MudTd>
+            <MudTd style="font-size:.75rem">@context.Result</MudTd>
+            <MudTd>
+                @if (context.Status == "PendingApproval" && User.HasPermission(Permissions.RemoteControl.Approve))
+                {
+                    <MudButtonGroup Size="Size.Small">
+                        <MudButton Color="Color.Success" Variant="Variant.Filled" OnClick="() => DecideAsync(context.Id, true)">تأیید و اجرا</MudButton>
+                        <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="() => DecideAsync(context.Id, false)">رد</MudButton>
+                    </MudButtonGroup>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<MachineStatusDto> _machines = [];
+    private List<CommandExecutionDto> _log = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _machines = await Monitor.GetStatusesAsync();
+        await LoadLogAsync();
+        Bus.CommandStatus += OnStatus;
+        Bus.Telemetry += OnTelemetry;
+    }
+
+    private async Task LoadLogAsync() => _log = await Remote.GetLogAsync(100);
+
+    private async Task DecideAsync(Guid id, bool approve)
+    {
+        try
+        {
+            var r = await Remote.DecideAsync(id, approve);
+            Snackbar.Add($"فرمان: {r.StatusTitle}", r.Status == "Succeeded" ? MudSeverity.Success : MudSeverity.Info);
+            await LoadLogAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, MudSeverity.Error); }
+    }
+
+    private void OnStatus(CommandStatusDto s) => InvokeAsync(async () => { await LoadLogAsync(); StateHasChanged(); });
+
+    private void OnTelemetry(IReadOnlyList<TelemetryDto> values) => InvokeAsync(() =>
+    {
+        var map = values.ToDictionary(v => v.TagId);
+        for (var i = 0; i < _machines.Count; i++)
+        {
+            var m = _machines[i];
+            if (m.Tags.Any(t => map.ContainsKey(t.TagId)))
+                _machines[i] = m with { Tags = m.Tags.Select(t => map.TryGetValue(t.TagId, out var v) ? t with { Value = v.Value } : t).ToList() };
+        }
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Bus.CommandStatus -= OnStatus;
+        Bus.Telemetry -= OnTelemetry;
+    }
+}
