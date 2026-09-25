@@ -28,8 +28,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
       - name: Restore
@@ -41,7 +41,6 @@ jobs:
         env:
           NOVIN_TEST_POSTGRES: Host=localhost;Database=novinerp_ci;Username=postgres;Password=ci-password
       - name: Check for missing EF Core migrations
-        if: hashFiles('src/Infrastructure/NovinERP.Migrations.Sqlite/*.csproj') != ''
         run: |
           dotnet tool install --global dotnet-ef --version "10.*"
           for p in Sqlite SqlServer PostgreSql; do
@@ -49,7 +48,7 @@ jobs:
               --project src/Infrastructure/NovinERP.Migrations.$p \
               --startup-project src/Infrastructure/NovinERP.Migrations.$p -c Release --no-build
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: test-results
@@ -62,18 +61,19 @@ jobs:
       run:
         working-directory: src/Clients/android
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: novinerp-android-debug
           path: src/Clients/android/app/build/outputs/apk/debug/*.apk
@@ -86,13 +86,13 @@ jobs:
       matrix:
         rid: [win-x64, linux-x64, osx-arm64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
       - name: Publish
         run: ./deploy/publish-desktop.sh ${{ matrix.rid }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: novinerp-desktop-${{ matrix.rid }}
           path: publish/desktop/${{ matrix.rid }}
@@ -101,7 +101,7 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
       - name: Build server image
         uses: docker/build-push-action@v6

@@ -7,6 +7,9 @@ COPY src/Core/NovinERP.Application/NovinERP.Application.csproj src/Core/NovinERP
 COPY src/Shared/NovinERP.Contracts/NovinERP.Contracts.csproj src/Shared/NovinERP.Contracts/
 COPY src/Infrastructure/NovinERP.Infrastructure/NovinERP.Infrastructure.csproj src/Infrastructure/NovinERP.Infrastructure/
 COPY src/Infrastructure/NovinERP.IIoT/NovinERP.IIoT.csproj src/Infrastructure/NovinERP.IIoT/
+COPY src/Infrastructure/NovinERP.Migrations.Sqlite/NovinERP.Migrations.Sqlite.csproj src/Infrastructure/NovinERP.Migrations.Sqlite/
+COPY src/Infrastructure/NovinERP.Migrations.SqlServer/NovinERP.Migrations.SqlServer.csproj src/Infrastructure/NovinERP.Migrations.SqlServer/
+COPY src/Infrastructure/NovinERP.Migrations.PostgreSql/NovinERP.Migrations.PostgreSql.csproj src/Infrastructure/NovinERP.Migrations.PostgreSql/
 COPY src/Server/NovinERP.Server/NovinERP.Server.csproj src/Server/NovinERP.Server/
 RUN dotnet restore src/Server/NovinERP.Server/NovinERP.Server.csproj
 COPY src/Core src/Core

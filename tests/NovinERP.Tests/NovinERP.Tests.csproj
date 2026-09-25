@@ -15,5 +15,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructure\NovinERP.Infrastructure\NovinERP.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructure\NovinERP.IIoT\NovinERP.IIoT.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructure\NovinERP.Migrations.Sqlite\NovinERP.Migrations.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructure\NovinERP.Migrations.SqlServer\NovinERP.Migrations.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructure\NovinERP.Migrations.PostgreSql\NovinERP.Migrations.PostgreSql.csproj" />
   </ItemGroup>
 </Project>
