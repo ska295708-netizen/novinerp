@@ -243,3 +243,22 @@ public class SimulatorTests
         Assert.Equal(150, (await sim.ReadAsync([sp], default))[0].Value);
     }
 }
+
+public class ExportTests
+{
+    [Fact]
+    public void Pdf_export_survives_glyphs_missing_from_embedded_font()
+    {
+        var exporter = new NovinERP.Infrastructure.Export.TabularExporter();
+        ReportColumnDto[] columns = [new("name", "نام", "string"), new("active", "فعال", "bool"), new("qty", "مقدار", "number")];
+        var rows = new List<Dictionary<string, object?>>
+        {
+            new() { ["name"] = "خط مونتاژ 🏭", ["active"] = true, ["qty"] = 12.5m },
+            new() { ["name"] = "پرس ✓", ["active"] = false, ["qty"] = 3m }
+        };
+        var pdf = exporter.Export("آزمون", columns, rows, "pdf");
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+        Assert.Equal("بله", NovinERP.Infrastructure.Export.TabularExporter.FormatCell(true));
+        Assert.Equal("خیر", NovinERP.Infrastructure.Export.TabularExporter.FormatCell(false));
+    }
+}

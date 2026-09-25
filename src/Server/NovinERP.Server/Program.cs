@@ -29,6 +29,13 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// کلید امضای JWT پیش‌فرض عمومی است؛ در محیط عملیاتی باید تغییر کند وگرنه هر کسی می‌تواند توکن معتبر بسازد
+var signingKey = builder.Configuration["Jwt:SigningKey"] ?? "";
+if (!builder.Environment.IsDevelopment() && (signingKey.StartsWith("CHANGE-ME", StringComparison.Ordinal) || signingKey.Length < 32))
+    throw new InvalidOperationException(
+        "Jwt:SigningKey must be set to a private random value of at least 32 characters outside Development " +
+        "(for example via the Jwt__SigningKey environment variable). / کلید Jwt:SigningKey را در محیط عملیاتی تنظیم کنید.");
+
 // فرهنگ پیش‌فرض: فارسی با تقویم شمسی
 System.Globalization.CultureInfo.DefaultThreadCurrentCulture = NovinERP.Server.Components.Shared.AppTheme.Persian;
 System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = NovinERP.Server.Components.Shared.AppTheme.Persian;
@@ -170,22 +177,27 @@ var app = builder.Build();
 await app.Services.InitializeDatabaseAsync();
 
 // ------------------------------------------------------------------ Pipeline
-app.UseExceptionHandler(e => e.Run(async ctx =>
+app.UseExceptionHandler(new ExceptionHandlerOptions
 {
-    var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
-    var (status, title) = ex switch
+    // خطاهای قابل‌انتظار (اعتبارسنجی، مجوز، یافت‌نشدن) در لاگ به عنوان خطای سرور ثبت نمی‌شوند
+    SuppressDiagnosticsCallback = c => c.Exception is BusinessException or NotFoundException or ForbiddenException
+        or DbUpdateConcurrencyException or BadHttpRequestException,
+    ExceptionHandler = async ctx =>
     {
-        BusinessException => (400, ex.Message),
-        NotFoundException => (404, ex.Message),
-        ForbiddenException => (403, ex.Message),
-        DbUpdateConcurrencyException => (409, "این رکورد هم‌زمان توسط کاربر دیگری تغییر کرده است؛ صفحه را بازخوانی کنید."),
-        BadHttpRequestException b => (b.StatusCode, "درخواست نامعتبر: " + b.Message),
-        _ => (500, "خطای داخلی سرور")
-    };
-    if (status == 500) app.Logger.LogError(ex, "Unhandled exception");
-    ctx.Response.StatusCode = status;
-    await Results.Problem(title: title, detail: title, statusCode: status).ExecuteAsync(ctx);
-}));
+        var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
+        var (status, title) = ex switch
+        {
+            BusinessException => (400, ex.Message),
+            NotFoundException => (404, ex.Message),
+            ForbiddenException => (403, ex.Message),
+            DbUpdateConcurrencyException => (409, "این رکورد هم‌زمان توسط کاربر دیگری تغییر کرده است؛ صفحه را بازخوانی کنید."),
+            BadHttpRequestException b => (b.StatusCode, "درخواست نامعتبر: " + b.Message),
+            _ => (500, "خطای داخلی سرور")
+        };
+        ctx.Response.StatusCode = status;
+        await Results.Problem(title: title, detail: title, statusCode: status).ExecuteAsync(ctx);
+    }
+});
 if (!app.Environment.IsDevelopment()) app.UseHsts();
 
 app.UseRequestLocalization(new RequestLocalizationOptions

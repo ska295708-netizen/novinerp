@@ -25,6 +25,8 @@ public sealed class TabularExporter : ITabularExporter
     public TabularExporter()
     {
         QuestPDF.Settings.License = LicenseType.Community;
+        // نویسه‌هایی که در فونت نیستند (مثلاً ایموجی در داده کاربر) نباید باعث شکست کل خروجی PDF شوند
+        QuestPDF.Settings.CheckIfAllTextGlyphsAreAvailable = false;
         EnsureFonts();
     }
 
@@ -61,7 +63,7 @@ public sealed class TabularExporter : ITabularExporter
         DateTime dt => dt.TimeOfDay == TimeSpan.Zero ? dt.ToShamsi() : dt.ToShamsiDateTime(),
         DateOnly d => d.ToShamsi(),
         TimeOnly t => t.ToString("HH:mm"),
-        bool b => b ? "✓" : "—",
+        bool b => b ? "بله" : "خیر",
         decimal m => col?.Type == "percent" ? m.ToString("0.##", CultureInfo.InvariantCulture) + "٪" : m.ToString(col?.Format ?? "#,0.##", CultureInfo.InvariantCulture),
         double d => col?.Type == "percent" ? d.ToString("0.##", CultureInfo.InvariantCulture) + "٪" : d.ToString(col?.Format ?? "#,0.##", CultureInfo.InvariantCulture),
         float f => f.ToString("#,0.##", CultureInfo.InvariantCulture),

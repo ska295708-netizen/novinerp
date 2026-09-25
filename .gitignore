@@ -19,3 +19,4 @@ publish/
 *.aab
 TestResults/
 node_modules/
+.env

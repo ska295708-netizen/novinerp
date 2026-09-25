@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/data/
+**/.vs/
+**/.idea/
+**/node_modules/
+src/Clients/
+tests/
+.git/
+*.db
