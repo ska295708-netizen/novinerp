@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.novinerp.mobile.NovinApp
+import ir.novinerp.mobile.data.AppJson
+import java.io.IOException
+import java.time.Instant
 import ir.novinerp.mobile.data.DowntimeReason
 import ir.novinerp.mobile.data.DowntimeRequest
 import ir.novinerp.mobile.data.MachineStatus
@@ -64,7 +67,7 @@ import ir.novinerp.mobile.ui.theme.AppColors
 import ir.novinerp.mobile.util.fmt
 import kotlinx.coroutines.launch
 
-/** ترمینال اپراتور (MES): صف کار ماشین، شروع/توقف عملیات، ثبت تولید و توقفات. */
+/** ترمینال اپراتور (MES): صف کار ماشین، شروع/توقف عملیات، ثبت تولید و توقفات — با پشتیبانی کامل از قطعی شبکه. */
 class TerminalViewModel(app: NovinApp, initialMachine: String?) : BaseViewModel(app) {
     var machines by mutableStateOf<List<MachineStatus>>(emptyList())
         private set
@@ -75,17 +78,25 @@ class TerminalViewModel(app: NovinApp, initialMachine: String?) : BaseViewModel(
     var selected by mutableStateOf<QueueEntry?>(null)
     var reasons by mutableStateOf<List<DowntimeReason>>(emptyList())
         private set
+    /** true وقتی داده‌ها از حافظه دستگاه (آخرین دریافت) نمایش داده می‌شوند. */
+    var offline by mutableStateOf(false)
+        private set
 
     val machine: MachineStatus? get() = machines.firstOrNull { it.id == machineId }
+    private val cache get() = app.cache
 
     init {
         launchSafe {
-            machines = api.machines()
+            loadMachines()
             if (machineId == null || machine == null) machineId = machines.firstOrNull()?.id
-            reasons = runCatching { api.downtimeReasons() }.getOrDefault(emptyList())
+            reasons = try {
+                api.downtimeReasons().also { cache.saveReasons(it) }
+            } catch (e: IOException) {
+                cache.reasons() ?: emptyList()
+            }
             loadQueue()
         }
-        every(20_000) { machines = api.machines(); loadQueue() }
+        every(20_000) { loadMachines(); loadQueue() }
         viewModelScope.launch {
             app.live.machineState.collect { s ->
                 machines = machines.map { if (it.id == s.machineId) it.copy(state = s.state, stateTitle = s.stateTitle, totalCount = s.totalCount) else it }
@@ -93,9 +104,23 @@ class TerminalViewModel(app: NovinApp, initialMachine: String?) : BaseViewModel(
         }
     }
 
+    private suspend fun loadMachines() {
+        machines = try {
+            api.machines().also { cache.saveMachines(it); offline = false }
+        } catch (e: IOException) {
+            offline = true
+            if (machines.isNotEmpty()) machines else cache.machines() ?: throw e
+        }
+    }
+
     private suspend fun loadQueue() {
         val id = machineId ?: return
-        queue = api.machineQueue(id)
+        queue = try {
+            api.machineQueue(id).also { cache.saveQueue(id, it) }
+        } catch (e: IOException) {
+            offline = true
+            if (queue.isNotEmpty()) queue else cache.queue(id) ?: emptyList()
+        }
         selected = queue.firstOrNull { it.id == selected?.id } ?: queue.firstOrNull { it.isCurrent } ?: queue.firstOrNull()
     }
 
@@ -106,38 +131,63 @@ class TerminalViewModel(app: NovinApp, initialMachine: String?) : BaseViewModel(
         launchSafe { loadQueue() }
     }
 
-    fun refresh() = launchSafe { machines = api.machines(); loadQueue() }
+    fun refresh() = launchSafe { loadMachines(); loadQueue() }
+
+    /** به‌روزرسانی محلی وضعیت (برای حالت آفلاین تا پاسخ سرور برسد). */
+    private fun applyLocal(op: QueueEntry, status: String? = null, statusTitle: String? = null, good: Double = 0.0, scrap: Double = 0.0) {
+        val updated = op.copy(
+            status = status ?: op.status, statusTitle = statusTitle ?: op.statusTitle,
+            goodQty = op.goodQty + good, scrapQty = op.scrapQty + scrap, isCurrent = status == "Running" || op.isCurrent
+        )
+        queue = queue.map { if (it.id == op.id) updated else it }.filter { it.status != "Completed" }
+        selected = queue.firstOrNull { it.id == op.id } ?: queue.firstOrNull()
+        machineId?.let { cache.saveQueue(it, queue) }
+    }
 
     fun action(action: String) {
         val op = selected ?: return
+        val title = when (action) { "setup" -> "راه‌اندازی"; "start" -> "شروع"; "pause" -> "توقف موقت"; "resume" -> "ادامه"; else -> "تکمیل" } + " — ${op.workOrder}"
+        val request = OperationActionRequest(op.id, action, machineId)
         launchSafe {
-            info = api.operationAction(OperationActionRequest(op.id, action, machineId)).message
-            machines = api.machines()
-            loadQueue()
+            val queued = AppJson.encodeToString(OperationActionRequest.serializer(), request.copy(at = Instant.now().toString()))
+            if (send(title, "api/v1/production/operation-action", queued) { key -> api.operationAction(request, key) }) {
+                loadMachines(); loadQueue()
+            } else {
+                val (status, statusTitle) = when (action) {
+                    "setup" -> "Setup" to "راه‌اندازی"; "pause" -> "Paused" to "متوقف"; "complete" -> "Completed" to "تکمیل"
+                    else -> "Running" to "در حال اجرا"
+                }
+                applyLocal(op, status, statusTitle)
+            }
         }
     }
 
     fun report(good: Double, scrap: Double, complete: Boolean) {
         val op = selected ?: return
+        val request = ProductionReportRequest(op.workOrderId, op.id, good, scrap, machineId = machineId, completeOperation = complete, source = "Terminal")
         launchSafe {
-            info = api.reportProduction(ProductionReportRequest(op.workOrderId, op.id, good, scrap, machineId = machineId, completeOperation = complete, source = "Terminal")).message
-            loadQueue()
+            val queued = AppJson.encodeToString(ProductionReportRequest.serializer(), request.copy(endTime = Instant.now().toString()))
+            if (send("ثبت تولید ${good.fmt(0)} عدد — ${op.workOrder}", "api/v1/production/report", queued) { key -> api.reportProduction(request, key) }) loadQueue()
+            else applyLocal(op, if (complete) "Completed" else null, if (complete) "تکمیل" else null, good, scrap)
         }
     }
 
     fun downtime(reason: DowntimeReason?, remarks: String?) {
         val id = machineId ?: return
+        val request = DowntimeRequest(id, reason?.id, remarks = remarks)
         launchSafe {
-            info = api.downtime(DowntimeRequest(id, reason?.id, remarks = remarks)).message ?: "توقف ثبت شد."
-            machines = api.machines()
+            val queued = AppJson.encodeToString(DowntimeRequest.serializer(), request.copy(startTime = Instant.now().toString()))
+            if (send("اعلام توقف ${machine?.name ?: ""}", "api/v1/production/downtime", queued) { key -> api.downtime(request, key) }) loadMachines()
+            else machines = machines.map { if (it.id == id) it.copy(state = "Down", stateTitle = "خراب") else it }
         }
     }
 
     fun endDowntime() {
         val id = machineId ?: return
         launchSafe {
-            info = api.endDowntime(id).message ?: "توقف پایان یافت."
-            machines = api.machines()
+            val at = Instant.now().toString()
+            if (send("پایان توقف ${machine?.name ?: ""}", "api/v1/production/downtime/$id/end?at=$at", "{}") { key -> api.endDowntime(id, key = key) }) loadMachines()
+            else machines = machines.map { if (it.id == id) it.copy(state = "Idle", stateTitle = "بیکار") else it }
         }
     }
 }
@@ -168,6 +218,7 @@ fun TerminalScreen(initialMachine: String?, onMaintenance: (String) -> Unit) {
                     }
                 }
             }
+            if (vm.offline) MessageBar("حالت آفلاین: آخرین اطلاعات ذخیره‌شده نمایش داده می‌شود؛ ثبت‌ها پس از اتصال ارسال می‌شوند.", true)
             MessageBar(vm.error, true)
             MessageBar(vm.info, false)
         }

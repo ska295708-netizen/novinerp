@@ -46,7 +46,7 @@ jobs:
           for p in Sqlite SqlServer PostgreSql; do
             dotnet ef migrations has-pending-model-changes \
               --project src/Infrastructure/NovinERP.Migrations.$p \
-              --startup-project src/Infrastructure/NovinERP.Migrations.$p -c Release --no-build
+              --startup-project src/Infrastructure/NovinERP.Migrations.$p --configuration Release --no-build
           done
       - uses: actions/upload-artifact@v5
         if: always()

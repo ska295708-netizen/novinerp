@@ -127,7 +127,9 @@ public sealed record ProductionReportRequest(
 public sealed record ProductionReportDto(Guid Id, DateTime StartTime, DateTime EndTime, string? Operation, string? Employee,
     string? Machine, decimal GoodQty, decimal ScrapQty, string? ScrapReason, string Source, string? CreatedBy);
 
-public sealed record OperationActionRequest(Guid OperationId, string Action, Guid? MachineId = null, Guid? EmployeeId = null, string? Remarks = null);
+/// <param name="At">زمان واقعی رویداد (برای ارسال‌های آفلاین با تأخیر)؛ پیش‌فرض: اکنون.</param>
+public sealed record OperationActionRequest(Guid OperationId, string Action, Guid? MachineId = null, Guid? EmployeeId = null, string? Remarks = null,
+    DateTime? At = null);
 
 public sealed record DowntimeRequest(Guid MachineId, Guid? ReasonId, DateTime? StartTime, DateTime? EndTime, string? Remarks);
 

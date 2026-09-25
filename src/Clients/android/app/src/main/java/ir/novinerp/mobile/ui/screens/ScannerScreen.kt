@@ -64,6 +64,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import ir.novinerp.mobile.NovinApp
+import ir.novinerp.mobile.data.AppJson
 import ir.novinerp.mobile.data.InventoryPostRequest
 import ir.novinerp.mobile.data.ItemScan
 import ir.novinerp.mobile.data.LookupItem
@@ -103,10 +104,10 @@ class ScannerViewModel(app: NovinApp) : BaseViewModel(app) {
     fun post(type: String, warehouseId: String, qty: Double, toWarehouse: String?, lot: String?, remarks: String?) {
         val it = item ?: return
         launchSafe {
-            info = api.postInventory(
-                InventoryPostRequest(type, it.itemId, warehouseId, qty, toWarehouseId = toWarehouse, lotNumber = lot?.ifBlank { null }, remarks = remarks?.ifBlank { null })
-            ).message ?: "تراکنش ثبت شد."
-            item = api.scan(it.code)
+            val request = InventoryPostRequest(type, it.itemId, warehouseId, qty, toWarehouseId = toWarehouse, lotNumber = lot?.ifBlank { null }, remarks = remarks?.ifBlank { null })
+            val body = AppJson.encodeToString(InventoryPostRequest.serializer(), request)
+            if (send("تراکنش انبار ${it.code} (${qty.fmt(2)})", "api/v1/inventory/transactions", body) { key -> api.postInventory(request, key) })
+                item = api.scan(it.code)
         }
     }
 

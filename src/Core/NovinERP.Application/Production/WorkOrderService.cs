@@ -343,6 +343,7 @@ public sealed class WorkOrderService(
         if (wo.Status is WorkOrderStatus.Closed or WorkOrderStatus.Cancelled or WorkOrderStatus.Completed)
             throw new BusinessException("دستور کار بسته شده است.");
 
+        var at = EventTime(r.At);
         var machineId = r.MachineId ?? op.MachineId;
         Domain.Resources.Machine? machine = machineId.HasValue ? await db.Machines.FindAsync([machineId.Value], ct) : null;
 
@@ -350,8 +351,8 @@ public sealed class WorkOrderService(
         {
             case "setup":
                 op.Status = OperationStatus.Setup;
-                op.ActualStart ??= DateTime.UtcNow;
-                if (machine is not null) { machine.CurrentWorkOrderOperationId = op.Id; SetState(machine, MachineState.Setup); }
+                op.ActualStart ??= at;
+                if (machine is not null) { machine.CurrentWorkOrderOperationId = op.Id; SetState(machine, MachineState.Setup, at); }
                 break;
             case "start":
             case "resume":
@@ -362,30 +363,30 @@ public sealed class WorkOrderService(
                         throw new BusinessException($"ماشین «{machine.Name}» در حال اجرای دستور کار {busyOp.WorkOrder?.Number} است.");
                 }
                 op.Status = OperationStatus.Running;
-                op.ActualStart ??= DateTime.UtcNow;
+                op.ActualStart ??= at;
                 op.MachineId = machineId;
                 if (wo.Status is WorkOrderStatus.Released or WorkOrderStatus.OnHold)
                 {
                     wo.Status = WorkOrderStatus.InProgress;
-                    wo.ActualStart ??= DateTime.UtcNow;
+                    wo.ActualStart ??= at;
                 }
                 if (machine is not null)
                 {
                     machine.CurrentWorkOrderOperationId = op.Id;
-                    if (!await db.Devices.AnyAsync(d => d.MachineId == machine.Id && d.IsEnabled, ct)) SetState(machine, MachineState.Running);
+                    if (!await db.Devices.AnyAsync(d => d.MachineId == machine.Id && d.IsEnabled, ct)) SetState(machine, MachineState.Running, at);
                 }
                 break;
             case "pause":
                 op.Status = OperationStatus.Paused;
-                if (machine is not null && !await db.Devices.AnyAsync(d => d.MachineId == machine.Id && d.IsEnabled, ct)) SetState(machine, MachineState.Idle);
+                if (machine is not null && !await db.Devices.AnyAsync(d => d.MachineId == machine.Id && d.IsEnabled, ct)) SetState(machine, MachineState.Idle, at);
                 break;
             case "complete":
                 op.Status = OperationStatus.Completed;
-                op.ActualEnd = DateTime.UtcNow;
+                op.ActualEnd = at;
                 if (machine is not null && machine.CurrentWorkOrderOperationId == op.Id)
                 {
                     machine.CurrentWorkOrderOperationId = null;
-                    if (!await db.Devices.AnyAsync(d => d.MachineId == machine.Id && d.IsEnabled, ct)) SetState(machine, MachineState.Idle);
+                    if (!await db.Devices.AnyAsync(d => d.MachineId == machine.Id && d.IsEnabled, ct)) SetState(machine, MachineState.Idle, at);
                 }
                 var next = await db.WorkOrderOperations.Where(o => o.WorkOrderId == wo.Id && o.Sequence > op.Sequence)
                     .OrderBy(o => o.Sequence).FirstOrDefaultAsync(ct);
@@ -401,11 +402,25 @@ public sealed class WorkOrderService(
         return OperationResult.Ok($"عملیات «{op.Name}»: {op.Status.Title()}");
     }
 
-    private static void SetState(Domain.Resources.Machine m, MachineState s)
+    private static void SetState(Domain.Resources.Machine m, MachineState s, DateTime? at = null)
     {
         if (m.State == s) return;
         m.State = s;
-        m.StateSince = DateTime.UtcNow;
+        m.StateSince = at ?? DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// زمان رویداد ارسالی از ترمینال‌ها (ممکن است آفلاین ثبت و بعداً ارسال شده باشد):
+    /// زمان آینده به «اکنون» اصلاح می‌شود و زمان قدیمی‌تر از ۷ روز پذیرفته نمی‌شود.
+    /// </summary>
+    public static DateTime EventTime(DateTime? at)
+    {
+        var now = DateTime.UtcNow;
+        if (at is null) return now;
+        var t = at.Value.Kind == DateTimeKind.Local ? at.Value.ToUniversalTime() : DateTime.SpecifyKind(at.Value, DateTimeKind.Utc);
+        if (t > now) return now;
+        if (now - t > TimeSpan.FromDays(7)) throw new BusinessException("زمان رویداد بیش از ۷ روز گذشته است و قابل ثبت نیست.");
+        return t;
     }
 
     // ------------------------------------------------------------------ Reporting
@@ -610,7 +625,7 @@ public sealed class WorkOrderService(
         var ev = new DowntimeEvent
         {
             MachineId = machine.Id,
-            StartTime = r.StartTime ?? DateTime.UtcNow,
+            StartTime = EventTime(r.StartTime),
             EndTime = r.EndTime,
             ReasonId = r.ReasonId,
             Remarks = r.Remarks,
@@ -621,18 +636,19 @@ public sealed class WorkOrderService(
         if (machine.CurrentWorkOrderOperationId.HasValue)
             ev.WorkOrderId = await db.WorkOrderOperations.Where(o => o.Id == machine.CurrentWorkOrderOperationId).Select(o => (Guid?)o.WorkOrderId).FirstOrDefaultAsync(ct);
         db.DowntimeEvents.Add(ev);
-        if (ev.EndTime is null) SetState(machine, MachineState.Down);
+        if (ev.EndTime is null) SetState(machine, MachineState.Down, ev.StartTime);
         await db.SaveChangesAsync(ct);
         await live.MachineStateAsync(new MachineStateChangedDto(machine.Id, machine.State.ToString(), machine.State.Title(), machine.StateSince ?? DateTime.UtcNow, machine.TotalCount));
         return OperationResult.Ok("توقف ثبت شد.", ev.Id);
     }
 
-    public async Task<OperationResult> EndDowntimeAsync(Guid machineId, CancellationToken ct = default)
+    public async Task<OperationResult> EndDowntimeAsync(Guid machineId, CancellationToken ct = default, DateTime? at = null)
     {
+        var end = EventTime(at);
         var machine = await db.Machines.FindAsync([machineId], ct) ?? throw new NotFoundException("ماشین", machineId);
         var open = await db.DowntimeEvents.Where(d => d.MachineId == machineId && d.EndTime == null).ToListAsync(ct);
-        foreach (var d in open) d.EndTime = DateTime.UtcNow;
-        SetState(machine, machine.CurrentWorkOrderOperationId.HasValue ? MachineState.Running : MachineState.Idle);
+        foreach (var d in open) d.EndTime = end < d.StartTime ? d.StartTime : end;
+        SetState(machine, machine.CurrentWorkOrderOperationId.HasValue ? MachineState.Running : MachineState.Idle, end);
         await db.SaveChangesAsync(ct);
         await live.MachineStateAsync(new MachineStateChangedDto(machine.Id, machine.State.ToString(), machine.State.Title(), machine.StateSince ?? DateTime.UtcNow, machine.TotalCount));
         return OperationResult.Ok("توقف پایان یافت.");

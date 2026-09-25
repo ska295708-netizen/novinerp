@@ -42,7 +42,7 @@ public static class BusinessEndpoints
             .RequireAuthorization(Permissions.Production.Report).WithSummary("setup | start | pause | resume | complete");
         p.MapPost("/downtime", ([FromBody] DowntimeRequest r, WorkOrderService s, CancellationToken ct) => s.RecordDowntimeAsync(r, ct))
             .RequireAuthorization(Permissions.Production.Report);
-        p.MapPost("/downtime/{machineId:guid}/end", (Guid machineId, WorkOrderService s, CancellationToken ct) => s.EndDowntimeAsync(machineId, ct))
+        p.MapPost("/downtime/{machineId:guid}/end", (Guid machineId, DateTime? at, WorkOrderService s, CancellationToken ct) => s.EndDowntimeAsync(machineId, ct, at))
             .RequireAuthorization(Permissions.Production.Report);
         p.MapGet("/downtime", (Guid? machineId, DateTime? from, DateTime? to, WorkOrderService s, CancellationToken ct) =>
             s.GetDowntimesAsync(machineId, from ?? DateTime.UtcNow.AddDays(-7), to ?? DateTime.UtcNow, ct)).RequireAuthorization(Permissions.Production.View);

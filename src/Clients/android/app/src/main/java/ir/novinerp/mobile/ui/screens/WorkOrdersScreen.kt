@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.novinerp.mobile.NovinApp
+import ir.novinerp.mobile.data.AppJson
 import ir.novinerp.mobile.data.Perm
 import ir.novinerp.mobile.data.ProductionReportRequest
 import ir.novinerp.mobile.data.WorkOrder
@@ -173,10 +174,10 @@ class WorkOrderDetailViewModel(app: NovinApp, private val id: String) : BaseView
     }
 
     fun report(op: WorkOrderOperation?, good: Double, scrap: Double, complete: Boolean) = launchSafe {
-        info = api.reportProduction(
-            ProductionReportRequest(id, op?.id, good, scrap, machineId = op?.machineId, completeOperation = complete)
-        ).message
-        detail = api.workOrder(id)
+        val request = ProductionReportRequest(id, op?.id, good, scrap, machineId = op?.machineId, completeOperation = complete)
+        val queued = AppJson.encodeToString(ProductionReportRequest.serializer(), request.copy(endTime = java.time.Instant.now().toString()))
+        if (send("ثبت تولید ${good.fmt(0)} عدد — ${detail?.header?.number ?: ""}", "api/v1/production/report", queued) { key -> api.reportProduction(request, key) })
+            detail = api.workOrder(id)
     }
 }
 

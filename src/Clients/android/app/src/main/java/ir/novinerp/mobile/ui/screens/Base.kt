@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ir.novinerp.mobile.NovinApp
 import ir.novinerp.mobile.data.NovinApi
+import ir.novinerp.mobile.data.OperationResult
+import ir.novinerp.mobile.data.Outbox
 import ir.novinerp.mobile.data.Session
 import ir.novinerp.mobile.data.toUserMessage
 import kotlinx.coroutines.CancellationException
@@ -48,6 +50,19 @@ abstract class BaseViewModel(protected val app: NovinApp) : ViewModel() {
             }
         }
     }
+
+    /**
+     * ثبت رویداد با پشتیبانی آفلاین: اگر شبکه قطع باشد رویداد در صف ذخیره و بعداً ارسال می‌شود.
+     * خروجی true یعنی رویداد همین حالا در سرور ثبت شد.
+     */
+    protected suspend fun send(title: String, path: String, queuedBody: String, direct: suspend (key: String) -> OperationResult): Boolean =
+        when (val r = app.outbox.submit(title, path, queuedBody, direct)) {
+            is Outbox.Result.Sent -> { info = r.result.message ?: "ثبت شد."; true }
+            Outbox.Result.Queued -> {
+                info = "بدون اتصال به سرور: «$title» ذخیره شد و پس از برقراری ارتباط خودکار ارسال می‌شود."
+                false
+            }
+        }
 
     fun clearMessages() {
         error = null

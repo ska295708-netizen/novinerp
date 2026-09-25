@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.novinerp.mobile.NovinApp
+import ir.novinerp.mobile.data.AppJson
 import ir.novinerp.mobile.data.DowntimeReason
 import ir.novinerp.mobile.data.DowntimeRequest
 import ir.novinerp.mobile.data.ExecuteCommandRequest
@@ -169,13 +170,16 @@ class MachineDetailViewModel(app: NovinApp, private val id: String) : BaseViewMo
     }
 
     fun startDowntime(reason: DowntimeReason?, remarks: String?) = launchSafe {
-        info = api.downtime(DowntimeRequest(id, reason?.id, remarks = remarks)).message ?: "توقف ثبت شد."
-        machine = api.machine(id)
+        val request = DowntimeRequest(id, reason?.id, remarks = remarks)
+        val queued = AppJson.encodeToString(DowntimeRequest.serializer(), request.copy(startTime = java.time.Instant.now().toString()))
+        if (send("اعلام توقف ${machine?.name ?: ""}", "api/v1/production/downtime", queued) { key -> api.downtime(request, key) })
+            machine = api.machine(id)
     }
 
     fun endDowntime() = launchSafe {
-        info = api.endDowntime(id).message ?: "توقف پایان یافت."
-        machine = api.machine(id)
+        val at = java.time.Instant.now().toString()
+        if (send("پایان توقف ${machine?.name ?: ""}", "api/v1/production/downtime/$id/end?at=$at", "{}") { key -> api.endDowntime(id, key = key) })
+            machine = api.machine(id)
     }
 }
 

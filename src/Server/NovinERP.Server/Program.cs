@@ -216,6 +216,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<UserContextMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<NovinERP.Server.Security.IdempotencyMiddleware>();
 app.UseAntiforgery();
 
 app.MapStaticAssets();

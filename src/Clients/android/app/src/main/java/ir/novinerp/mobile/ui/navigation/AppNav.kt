@@ -12,12 +12,15 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PrecisionManufacturing
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,6 +36,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +56,7 @@ import androidx.navigation.navArgument
 import ir.novinerp.mobile.NovinApp
 import ir.novinerp.mobile.data.Perm
 import ir.novinerp.mobile.ui.components.Dot
+import ir.novinerp.mobile.ui.components.OutboxDialog
 import ir.novinerp.mobile.ui.screens.AlarmsScreen
 import ir.novinerp.mobile.ui.screens.DashboardScreen
 import ir.novinerp.mobile.ui.screens.MachineDetailScreen
@@ -106,6 +113,9 @@ fun AppNav(initialRoute: String?, onLogout: () -> Unit) {
     val nav = rememberNavController()
     val user by app.session.user.collectAsState()
     val connected by app.live.connected.collectAsState()
+    val outboxItems by app.outbox.items.collectAsState()
+    val myOutbox = outboxItems.filter { it.user == user?.userName }
+    var showOutbox by remember { mutableStateOf(false) }
     val allowed = Dest.entries.filter { it.permission == null || user?.can(it.permission) == true }
     val bottom = allowed.filter { it.bottom }
     val start = bottom.firstOrNull { it != Dest.More }?.route ?: Dest.More.route
@@ -128,6 +138,8 @@ fun AppNav(initialRoute: String?, onLogout: () -> Unit) {
         app.live.alarms.collect { a -> if (a.severity in setOf("Critical", "Major")) AlarmNotifier.notify(context, a) }
     }
 
+    if (showOutbox) OutboxDialog(app.outbox, myOutbox) { showOutbox = false }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -137,6 +149,15 @@ fun AppNav(initialRoute: String?, onLogout: () -> Unit) {
                         IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
                 },
                 actions = {
+                    if (myOutbox.isNotEmpty()) {
+                        IconButton(onClick = { showOutbox = true }) {
+                            BadgedBox(badge = {
+                                Badge(containerColor = if (myOutbox.any { it.failed }) AppColors.Danger else AppColors.Warning) {
+                                    Text(myOutbox.size.toString())
+                                }
+                            }) { Icon(Icons.Filled.CloudUpload, "صف ارسال آفلاین", tint = Color.White) }
+                        }
+                    }
                     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Dot(if (connected) AppColors.Success else AppColors.Danger)
                     }
@@ -196,8 +217,10 @@ fun AppNav(initialRoute: String?, onLogout: () -> Unit) {
                 MoreScreen(
                     destinations = allowed.filter { !it.bottom },
                     onNavigate = { nav.navigate(it.route) },
+                    pendingCount = myOutbox.count { !it.failed },
                     onLogout = {
                         app.live.stop()
+                        app.cache.clear()
                         app.session.logout()
                         onLogout()
                     }

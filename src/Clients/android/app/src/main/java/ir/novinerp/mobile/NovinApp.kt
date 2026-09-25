@@ -10,6 +10,15 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import ir.novinerp.mobile.data.LiveClient
+import ir.novinerp.mobile.data.OfflineCache
+import ir.novinerp.mobile.data.Outbox
+import ir.novinerp.mobile.data.OutboxStore
+import ir.novinerp.mobile.work.OutboxWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
 import ir.novinerp.mobile.data.Session
 import ir.novinerp.mobile.work.AlarmNotifier
 import ir.novinerp.mobile.work.AlarmPollWorker
@@ -21,13 +30,24 @@ class NovinApp : Application() {
         private set
     lateinit var live: LiveClient
         private set
+    lateinit var outbox: Outbox
+        private set
+    lateinit var cache: OfflineCache
+        private set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
         session = Session(this)
         live = LiveClient(session)
+        outbox = Outbox(session, OutboxStore(File(filesDir, "outbox.json")))
+        cache = OfflineCache(File(filesDir, "offline"))
         createChannels()
         schedulePolling(this)
+        // با برقراری مجدد ارتباط بلادرنگ، صف آفلاین فوراً ارسال می‌شود
+        scope.launch { live.connected.collect { if (it) runCatching { outbox.flush() } } }
+        // هر رویداد جدید در صف، ارسال پس‌زمینه را زمان‌بندی می‌کند
+        scope.launch { outbox.items.collect { items -> if (items.any { !it.failed }) OutboxWorker.schedule(this@NovinApp) } }
     }
 
     private fun createChannels() {

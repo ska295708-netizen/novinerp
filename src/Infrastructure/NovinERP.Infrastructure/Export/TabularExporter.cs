@@ -26,7 +26,7 @@ public sealed class TabularExporter : ITabularExporter
     {
         QuestPDF.Settings.License = LicenseType.Community;
         // نویسه‌هایی که در فونت نیستند (مثلاً ایموجی در داده کاربر) نباید باعث شکست کل خروجی PDF شوند
-        QuestPDF.Settings.CheckIfAllTextGlyphsAreAvailable = false;
+        QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
         EnsureFonts();
     }
 
@@ -39,7 +39,7 @@ public sealed class TabularExporter : ITabularExporter
             foreach (var name in asm.GetManifestResourceNames().Where(n => n.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)))
             {
                 using var s = asm.GetManifestResourceStream(name)!;
-                QuestPDF.Drawing.FontManager.RegisterFont(s);
+                QuestPDF.Drawing.FontManager.RegisterFontFromStream(s);
             }
             _fontsRegistered = true;
         }

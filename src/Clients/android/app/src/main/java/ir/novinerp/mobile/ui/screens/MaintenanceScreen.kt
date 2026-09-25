@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.novinerp.mobile.NovinApp
+import ir.novinerp.mobile.data.AppJson
 import ir.novinerp.mobile.data.LookupItem
 import ir.novinerp.mobile.data.MaintenanceRequest
 import ir.novinerp.mobile.ui.components.MessageBar
@@ -53,8 +54,10 @@ class MaintenanceViewModel(app: NovinApp, machineId: String?) : BaseViewModel(ap
         val m = machine ?: run { error = "ماشین را انتخاب کنید."; return }
         if (title.isBlank()) { error = "شرح کوتاه خرابی را وارد کنید."; return }
         launchSafe {
-            info = api.maintenanceRequest(MaintenanceRequest(m.id, title.trim(), description.ifBlank { null }, type, priority, stopped)).message
-                ?: "درخواست تعمیر ثبت شد."
+            val request = MaintenanceRequest(m.id, title.trim(), description.ifBlank { null }, type, priority, stopped)
+            send("درخواست تعمیر ${m.text}", "api/v1/maintenance/requests", AppJson.encodeToString(MaintenanceRequest.serializer(), request)) { key ->
+                api.maintenanceRequest(request, key)
+            }
             title = ""; description = ""; stopped = false
             onDone()
         }

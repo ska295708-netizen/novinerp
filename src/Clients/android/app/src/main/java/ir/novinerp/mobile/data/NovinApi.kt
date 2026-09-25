@@ -1,6 +1,11 @@
 package ir.novinerp.mobile.data
 
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.Url
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -21,16 +26,18 @@ interface NovinApi {
     @GET("api/v1/work-orders/{id}") suspend fun workOrder(@Path("id") id: String): WorkOrderDetail
     @POST("api/v1/work-orders/{id}/{action}") suspend fun workOrderAction(@Path("id") id: String, @Path("action") action: String): OperationResult
 
-    @POST("api/v1/production/report") suspend fun reportProduction(@Body request: ProductionReportRequest): OperationResult
-    @POST("api/v1/production/operation-action") suspend fun operationAction(@Body request: OperationActionRequest): OperationResult
-    @POST("api/v1/production/downtime") suspend fun downtime(@Body request: DowntimeRequest): OperationResult
-    @POST("api/v1/production/downtime/{machineId}/end") suspend fun endDowntime(@Path("machineId") machineId: String): OperationResult
+    @POST("api/v1/production/report") suspend fun reportProduction(@Body request: ProductionReportRequest, @Header(IDEMPOTENCY) key: String? = null): OperationResult
+    @POST("api/v1/production/operation-action") suspend fun operationAction(@Body request: OperationActionRequest, @Header(IDEMPOTENCY) key: String? = null): OperationResult
+    @POST("api/v1/production/downtime") suspend fun downtime(@Body request: DowntimeRequest, @Header(IDEMPOTENCY) key: String? = null): OperationResult
+    @POST("api/v1/production/downtime/{machineId}/end") suspend fun endDowntime(
+        @Path("machineId") machineId: String, @Query("at") at: String? = null, @Header(IDEMPOTENCY) key: String? = null
+    ): OperationResult
     @GET("api/v1/production/downtime-reasons") suspend fun downtimeReasons(): List<DowntimeReason>
     @GET("api/v1/production/machine/{id}/queue") suspend fun machineQueue(@Path("id") id: String): List<QueueEntry>
 
     @GET("api/v1/inventory/stock") suspend fun stock(@Query("search") search: String?): List<StockBalance>
     @GET("api/v1/inventory/scan/{code}") suspend fun scan(@Path("code") code: String): ItemScan
-    @POST("api/v1/inventory/transactions") suspend fun postInventory(@Body request: InventoryPostRequest): OperationResult
+    @POST("api/v1/inventory/transactions") suspend fun postInventory(@Body request: InventoryPostRequest, @Header(IDEMPOTENCY) key: String? = null): OperationResult
     @GET("api/v1/data/{route}/lookup") suspend fun lookup(@Path("route") route: String, @Query("search") search: String? = null): List<LookupItem>
 
     @GET("api/v1/iiot/alarms") suspend fun alarms(@Query("activeOnly") activeOnly: Boolean = true): List<Alarm>
@@ -44,10 +51,18 @@ interface NovinApi {
     @POST("api/v1/remote/executions/{id}/approve") suspend fun approve(@Path("id") id: String): CommandExecution
     @POST("api/v1/remote/executions/{id}/reject") suspend fun reject(@Path("id") id: String): CommandExecution
 
-    @POST("api/v1/maintenance/requests") suspend fun maintenanceRequest(@Body request: MaintenanceRequest): OperationResult
+    @POST("api/v1/maintenance/requests") suspend fun maintenanceRequest(@Body request: MaintenanceRequest, @Header(IDEMPOTENCY) key: String? = null): OperationResult
 
     @GET("api/v1/reports") suspend fun reports(): List<ReportDefinition>
     @POST("api/v1/reports/run") suspend fun runReport(@Body request: ReportRunRequest): ReportResult
 
     @GET("api/v1/notifications") suspend fun notifications(): List<Notification>
+
+    /** ارسال عمومی برای صف آفلاین (بدنه JSON از پیش سریال‌شده). */
+    @POST suspend fun postRaw(@Url url: String, @Body body: RequestBody, @Header(IDEMPOTENCY) key: String): Response<ResponseBody>
+
+    companion object {
+        /** هدر استاندارد جلوگیری از ثبت تکراری هنگام ارسال مجدد. */
+        const val IDEMPOTENCY = "Idempotency-Key"
+    }
 }

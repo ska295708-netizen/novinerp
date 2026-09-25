@@ -262,3 +262,17 @@ public class ExportTests
         Assert.Equal("خیر", NovinERP.Infrastructure.Export.TabularExporter.FormatCell(false));
     }
 }
+
+public class EventTimeTests
+{
+    [Fact]
+    public void Offline_event_times_are_validated()
+    {
+        var now = DateTime.UtcNow;
+        Assert.InRange(WorkOrderService.EventTime(null), now.AddSeconds(-5), now.AddSeconds(5));
+        var hourAgo = now.AddHours(-1);
+        Assert.Equal(hourAgo, WorkOrderService.EventTime(hourAgo));
+        Assert.True(WorkOrderService.EventTime(now.AddHours(3)) <= DateTime.UtcNow); // ساعت جلوتر دستگاه
+        Assert.Throws<NovinERP.Application.Abstractions.BusinessException>(() => WorkOrderService.EventTime(now.AddDays(-8)));
+    }
+}

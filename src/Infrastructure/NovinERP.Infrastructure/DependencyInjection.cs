@@ -126,6 +126,7 @@ public static class DependencyInjection
         services.AddHostedService<PreventiveMaintenanceJob>();
         services.AddHostedService<ScheduledReportJob>();
         services.AddHostedService<BackupJob>();
+        services.AddHostedService<Idempotency.IdempotencyCleanupJob>();
         return services;
     }
 

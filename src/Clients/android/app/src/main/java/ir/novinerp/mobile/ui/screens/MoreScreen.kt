@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,10 +42,19 @@ import ir.novinerp.mobile.ui.components.Dot
 import ir.novinerp.mobile.ui.components.SectionCard
 import ir.novinerp.mobile.ui.navigation.Dest
 import ir.novinerp.mobile.ui.theme.AppColors
+import ir.novinerp.mobile.util.fmt
 
 /** منوی «بیشتر»: دسترسی به سایر بخش‌ها بر اساس مجوز کاربر، اطلاعات حساب و خروج. */
 @Composable
-fun MoreScreen(destinations: List<Dest>, onNavigate: (Dest) -> Unit, onLogout: () -> Unit) {
+fun MoreScreen(destinations: List<Dest>, onNavigate: (Dest) -> Unit, pendingCount: Int = 0, onLogout: () -> Unit) {
+    var confirmLogout by remember { mutableStateOf(false) }
+    if (confirmLogout) AlertDialog(
+        onDismissRequest = { confirmLogout = false },
+        title = { Text("خروج از حساب") },
+        text = { Text("${pendingCount.toDouble().fmt(0)} رویداد هنوز به سرور ارسال نشده است. این موارد حذف نمی‌شوند و پس از ورود دوباره همین کاربر ارسال خواهند شد.") },
+        confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text("خروج", color = AppColors.Danger) } },
+        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("انصراف") } }
+    )
     val app = NovinApp.of(LocalContext.current)
     val user by app.session.user.collectAsState()
     val connected by app.live.connected.collectAsState()
@@ -73,7 +87,7 @@ fun MoreScreen(destinations: List<Dest>, onNavigate: (Dest) -> Unit, onLogout: (
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { if (pendingCount > 0) confirmLogout = true else onLogout() }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.AutoMirrored.Filled.Logout, null, tint = AppColors.Danger)
                     Text("  خروج از حساب", color = AppColors.Danger)
                 }

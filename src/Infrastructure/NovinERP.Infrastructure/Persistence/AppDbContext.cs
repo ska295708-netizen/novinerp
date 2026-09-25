@@ -115,6 +115,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeParameter> RecipeParameters => Set<RecipeParameter>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Idempotency.IdempotencyRecord> IdempotencyRecords => Set<Idempotency.IdempotencyRecord>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<NumberSequence> NumberSequences => Set<NumberSequence>();
@@ -144,6 +145,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        b.Entity<Idempotency.IdempotencyRecord>(e =>
+        {
+            e.HasIndex(r => new { r.Key, r.UserName }).IsUnique();
+            e.HasIndex(r => r.CreatedAt);
+        });
 
         // ایندکس‌های کلیدی برای کارایی
         foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(MasterEntity).IsAssignableFrom(t.ClrType)).ToList())

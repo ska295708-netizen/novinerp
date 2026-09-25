@@ -115,7 +115,10 @@ data class ProductionReportRequest(
 )
 
 @Serializable
-data class OperationActionRequest(val operationId: String, val action: String, val machineId: String? = null, val employeeId: String? = null, val remarks: String? = null)
+data class OperationActionRequest(
+    val operationId: String, val action: String, val machineId: String? = null, val employeeId: String? = null, val remarks: String? = null,
+    val at: String? = null
+)
 
 @Serializable
 data class DowntimeRequest(val machineId: String, val reasonId: String?, val startTime: String? = null, val endTime: String? = null, val remarks: String? = null)
